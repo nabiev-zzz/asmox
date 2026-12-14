@@ -42,7 +42,7 @@ void list_work_areas(const drogon::HttpRequestPtr &request, Callback &&callback)
     drogon::app().getDbClient()->execSqlAsync(
         "SELECT COALESCE(jsonb_agg(jsonb_build_object('id', wa.id::text, 'code', wa.code, "
         "'name', wa.display_name, 'is_active', wa.is_active, 'sort_order', wa.sort_order) "
-        "ORDER BY wa.sort_order, wa.display_name), '[]'::jsonb)::text AS work_areas "
+        "ORDER BY wa.sort_order, wa.display_name) FILTER (WHERE wa.id IS NOT NULL), '[]'::jsonb)::text AS work_areas "
         "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
         "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
         "JOIN restaurants r ON r.id = s.restaurant_id "
