@@ -71,7 +71,7 @@ export default function HomePage() {
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register" | "invite" | "employee-invite">("login");
-  const [registerRole, setRegisterRole] = useState<"manager" | "employee">("employee");
+  const [registerRole, setRegisterRole] = useState<"owner" | "employee">("owner");
   const [loginRole, setLoginRole] = useState<"manager" | "employee">("manager");
   const [publicRestaurants, setPublicRestaurants] = useState<{ restaurant_id: string; name: string; region?: string; district?: string; address?: string; category?: string; is_claimed?: boolean }[]>([]);
   const [restaurantSearch, setRestaurantSearch] = useState("");
@@ -646,7 +646,7 @@ export default function HomePage() {
           ) : (
             <>
               <div className="auth-tabs role-tabs" aria-label="Ro‘yxatdan o‘tish profili">
-                <button type="button" className={registerRole === "manager" ? "auth-tab active" : "auth-tab"} onClick={() => { setRegisterRole("manager"); setError(""); setNotice(""); }}>Manager</button>
+                <button type="button" className={registerRole === "owner" ? "auth-tab active" : "auth-tab"} onClick={() => { setRegisterRole("owner"); setError(""); setNotice(""); }}>Owner</button>
                 <button type="button" className={registerRole === "employee" ? "auth-tab active" : "auth-tab"} onClick={() => { setRegisterRole("employee"); setError(""); setNotice(""); }}>Ishchi</button>
               </div>
               {registerRole === "manager" ? (
