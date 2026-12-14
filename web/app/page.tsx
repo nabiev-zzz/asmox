@@ -210,12 +210,12 @@ export default function HomePage() {
     try {
       const result = await api("auth/login", { method: "POST", body: JSON.stringify({ identifier: loginIdentifier.trim(), password: loginPassword }) });
       const available = (result.memberships || []) as Membership[];
-      const acceptedRoles = loginRole === "manager" ? ["owner", "manager"] : ["employee"];
+      const acceptedRoles = loginRole === "manager" ? ["owner", "manager"] : ["employee", "guard"];
       if (!available.some(item => acceptedRoles.includes(item.role))) {
         await api("auth/logout", { method: "POST", body: "{}" }).catch(() => undefined);
         throw new Error(loginRole === "manager"
           ? "Bu akkaunt Manager profili emas. Ishchi bo‘lsangiz, Ishchi kirishini tanlang."
-          : "Bu akkaunt Ishchi profili emas. Manager bo‘lsangiz, Manager kirishini tanlang.");
+          : "Bu akkaunt Ishchi yoki Qorovul profili emas. Manager bo‘lsangiz, Manager kirishini tanlang.");
       }
       await finishLogin(result);
     } catch (e) { setError(e instanceof Error ? e.message : "Kirish amalga oshmadi."); }
