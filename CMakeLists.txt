@@ -12,6 +12,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Drogon CONFIG REQUIRED)
 find_package(OpenSSL REQUIRED)
+find_path(ARGON2_INCLUDE_DIR argon2.h REQUIRED)
+find_library(ARGON2_LIBRARY NAMES argon2 REQUIRED)
 
 add_executable(asmox-api
     src/main.cpp
@@ -19,9 +21,9 @@ add_executable(asmox-api
     src/credential_security.cpp
 )
 
-target_include_directories(asmox-api PRIVATE include)
+target_include_directories(asmox-api PRIVATE include ${ARGON2_INCLUDE_DIR})
 
-target_link_libraries(asmox-api PRIVATE Drogon::Drogon OpenSSL::Crypto)
+target_link_libraries(asmox-api PRIVATE Drogon::Drogon OpenSSL::Crypto ${ARGON2_LIBRARY})
 
 target_compile_options(asmox-api PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>
