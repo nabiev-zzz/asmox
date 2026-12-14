@@ -26,6 +26,17 @@ Status: design baseline. Authentication transport and production deployment conf
 
 Login and session issuance are intentionally not specified until the account recovery and phone-verification policy is chosen.
 
+### Shared scanner and employee credentials
+
+The provisional attendance flow is guard-operated scanning on a restaurant-owned/shared device. The employee presents their personal QR and enters their PIN themselves on that device. The UI must show the intended action (clock-in or clock-out) and ask the employee to confirm before submission. The server, not the client, determines the action from the employee's current session state.
+
+- `POST /api/v1/attendance/scan/resolve` — guard-authorized scanner submits `qr_token`; returns a short-lived, opaque scan challenge and the intended action. It must not return private employee data beyond the minimum display name needed for identity confirmation.
+- `POST /api/v1/attendance/scan/confirm` — submits the challenge and employee-entered `pin`; consumes the challenge once, verifies identity and records the server-timestamped event atomically.
+- `POST /api/v1/employees/{employee_id}/credentials/qr/rotate` — owner/authorized manager revokes the old QR credential and issues a new random token. Show the raw token only once.
+- `POST /api/v1/employees/{employee_id}/credentials/pin/reset` — authorized reset flow; employee sets the new PIN privately. Staff must not be able to read the PIN.
+
+The scan challenge must be short-lived, single-use, bound to the restaurant, employee, scanner session, and intended action. Do not put employee IDs, names, phone numbers, or other personal data inside the QR payload. QR values must be cryptographically random and stored only as a SHA-256 digest. PINs must be stored using Argon2id (or an equivalent approved password hash) with per-credential salt. Never log raw QR tokens, PINs, or challenge secrets.
+
 ### Employee attendance
 
 - `POST /api/v1/attendance/clock-in`
