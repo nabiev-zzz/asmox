@@ -1,38 +1,35 @@
-# ASMOX API v1 — Attendance and Authentication Contract
+# ASMOX API v1 — Attendance, Authentication and Daily Operations
 
-Status: design baseline. The C++ core now validates bearer-token syntax and evaluates session lifecycle facts. Database-backed authentication middleware and HTTP handlers are not implemented yet.
+Status: design baseline. The C++ core validates bearer-token syntax and session lifecycle facts. Database-backed authentication middleware, employee registration, daily roster HTTP handlers, and other business HTTP handlers are not implemented yet.
 
 ## API rules
 
 - Base path: `/api/v1`.
 - JSON request and response bodies use UTF-8.
-- The server determines the current time. Clients must not submit attendance timestamps.
-- The server derives the active restaurant and actor from the authenticated session. A client-provided `restaurant_id` is never authoritative.
-- IDs are UUIDs. All tenant-owned reads and writes are scoped to the active restaurant.
-- Mutating attendance requests run in a database transaction.
-- Return stable machine-readable error codes; do not expose SQL errors, secrets, hashes, or stack traces.
+- The server determines current timestamps. Clients must not submit attendance or audit timestamps.
+- The server derives restaurant and actor from the authenticated session; client-supplied `restaurant_id`, role, and actor IDs are never authoritative.
+- All tenant-owned reads and writes are scoped to the active restaurant.
+- Mutating operations use database transactions and stable machine-readable errors.
 
 ## Health
 
-- `GET /health` — process liveness; no database guarantee.
-- `GET /ready` — readiness; verifies PostgreSQL connectivity.
+- `GET /health` — process liveness.
+- `GET /ready` — verifies PostgreSQL connectivity.
 
 ## Authentication and employee registration
 
-The initial account credential contract is an email address or phone number plus a password. The phone/email verification and recovery channel must be finalized before public account creation is enabled.
+Accounts use email or phone plus password. Phone/email verification and recovery must be finalized before public account creation is enabled.
 
-- `POST /api/v1/auth/login` — verifies the account password using Argon2id and creates an opaque 256-bit bearer session token. The raw token is returned once; only its SHA-256 digest is stored.
-- `POST /api/v1/auth/select-restaurant` — binds the authenticated session to one active restaurant membership after verifying that it belongs to the user and is active. A session with multiple memberships must explicitly select one before tenant-scoped operations.
-- `GET /api/v1/me` — returns the authenticated user and active membership; before selection it may return the user's available memberships.
-- `POST /api/v1/auth/logout` — revokes the current session immediately.
+- `POST /api/v1/auth/login` — verifies Argon2id password and creates an opaque 256-bit bearer token; only its SHA-256 digest is stored.
+- `POST /api/v1/auth/select-restaurant` — binds the session to an active membership belonging to the user.
+- `GET /api/v1/me` — returns authenticated user and membership context.
+- `POST /api/v1/auth/logout` — immediately revokes the session.
 
-Use `Authorization: Bearer <session_token>` for protected routes. The backend rejects malformed bearer tokens before attempting a database lookup. Session-state evaluation must reject missing, revoked, expired, inactive-user, inactive-membership, and inactive-restaurant sessions. A session without a selected restaurant is valid only for endpoints that explicitly allow pre-selection; tenant-scoped operations must require an active membership. Session tokens are opaque random values, not self-contained JWTs. This allows immediate revocation and avoids trusting client-held role claims. Store only the SHA-256 token digest in `auth_sessions`; compare the digest on each authenticated request. Enforce expiry, user active state, session revocation, and active membership on every request. Never log the bearer token or password.
-
-Session lifetime, idle timeout, account recovery, phone OTP provider, and password reset policy remain production decisions. Do not enable public sign-up until verification and abuse controls are in place.
+Session tokens are opaque random values, not JWTs. Check expiry, revocation, user and membership activity on every request. Session lifetime, idle timeout, recovery and phone OTP provider remain production decisions.
 
 ### Employee job-position profiles
 
-During employee registration, the employee selects their job position. The initial position catalog is:
+At registration an employee selects their requested job position:
 
 | Code | Display name |
 |---|---|
@@ -44,96 +41,59 @@ During employee registration, the employee selects their job position. The initi
 | `grill` | Mangal |
 | `salad` | Salatchi |
 
-“Runner” and “ranner” are one position, not two different positions. The selected profile is created with `pending` status. An owner or authorized manager must approve it before the employee is treated as active in that position. An employee cannot approve their own position or grant themselves owner, manager, or guard permissions.
+The selected profile is pending until an active owner/manager approves it. An employee cannot approve their own profile or grant themselves privileged system roles. One employee identity can have multiple separate position profiles, while attendance and payroll remain attached to the shared employee identity. Position-specific data must be validated against strict server-side schemas.
 
-Each employee has one shared identity, attendance history, schedule and payroll identity, but every assigned job position has its own independent profile row and role-specific `profile_data`. This supports one person having multiple restaurant jobs without duplicating their employee account or attendance/pay records. A unique constraint prevents duplicate profiles for the same employee and position. The API must validate `profile_data` against a strict schema for the selected position; never accept arbitrary permission fields from it.
+### Manager-controlled daily position assignment
 
-The database foundation is in `database/migrations/005_employee_position_profiles.sql`. The employee registration HTTP flow and role-specific profile screens are not implemented yet.
+Every restaurant-local work date has one daily roster. The manager independently creates and controls that day's allocations. The manager chooses, for each employee:
+- the employee's already-approved job profile (for example waiter or runner);
+- the work area (for example 1-zal, 2-zal, 3-zal, bar, razdacha, steak or grill station);
+- an optional numbered place within that job and area (for example waiter #1, #2, #3 in 1-zal);
+- an optional operational note.
 
-## Shared scanner and employee credentials
+The work-area catalog is restaurant-specific and maintained by an active owner/manager. It can be adapted to the restaurant's actual halls and stations. The database prevents two people from occupying the same numbered slot for the same position, area and date. An employee receives at most one daily assignment in a roster; if split shifts or multiple simultaneous roles are later required, that policy must be explicitly designed rather than silently creating conflicting assignments.
 
-The provisional attendance flow is guard-operated scanning on a restaurant-owned/shared device. The employee presents their personal QR and enters their PIN themselves on that device. The UI must show the intended action (clock-in or clock-out) and ask the employee to confirm before submission. The server, not the client, determines the action from the employee's current session state.
+The manager can prepare a roster as a draft, publish it for staff to see, make later changes while it remains open, and close it when the day is finalized. Only an active owner/manager can create, publish, edit or close rosters and their assignments. Employees cannot choose, move, or approve their own daily positions. Every assignment create/update/delete is written to append-only history with the responsible manager and old/new values.
 
-- `POST /api/v1/attendance/scan/resolve` — guard-authorized scanner submits `qr_token`; returns a short-lived, opaque scan challenge and the intended action. It must not return private employee data beyond the minimum display name needed for identity confirmation.
-- `POST /api/v1/attendance/scan/confirm` — submits the challenge and employee-entered `pin`; the trusted API verifies the PIN using Argon2id before calling the database's `confirm_attendance_scan` function. That function consumes the challenge once and records the server-timestamped session/event atomically. The raw PIN is never sent to PostgreSQL or logged.
-- `POST /api/v1/employees/{employee_id}/credentials/qr/rotate` — owner/authorized manager revokes the old QR credential and issues a new random token. Show the raw token only once.
-- `POST /api/v1/employees/{employee_id}/credentials/pin/reset` — authorized reset flow; employee sets the new PIN privately. Staff must not be able to read the PIN.
+- `GET /api/v1/manager/daily-rosters/{work_date}` — owner/manager reads the roster and staff allocations for a date.
+- `PUT /api/v1/manager/daily-rosters/{work_date}` — owner/manager creates or updates the draft/published roster and its complete assignment list in one transaction. The server validates each employee, approved position profile, work area, numbered slot and tenant membership; never trusts a client-supplied manager ID.
+- `POST /api/v1/manager/daily-rosters/{work_date}/publish` — owner/manager publishes the roster.
+- `POST /api/v1/manager/daily-rosters/{work_date}/close` — owner/manager closes the finalized roster.
+- `GET /api/v1/me/daily-assignment` — employee sees only their own assignment for the restaurant-local date.
 
-The scan challenge must be short-lived, single-use, bound to the restaurant, employee, scanner session, and intended action. Do not put employee IDs, names, phone numbers, or other personal data inside the QR payload. QR values must be cryptographically random and stored only as a SHA-256 digest. PINs must be stored using Argon2id (or an equivalent approved password hash) with per-credential salt. Never log raw QR tokens, PINs, or challenge secrets.
+The database foundation is `database/migrations/006_daily_manager_assignments.sql`. These HTTP handlers and manager/employee screens are not implemented yet.
 
-## Employee attendance
+## Attendance
 
+- `POST /api/v1/attendance/scan/resolve` — guard-authorized scanner submits a QR token and receives a short-lived challenge and intended action.
+- `POST /api/v1/attendance/scan/confirm` — trusted API verifies the employee PIN with Argon2id, then calls the atomic PostgreSQL scan function. Raw PINs and QR tokens are never logged or stored.
 - `GET /api/v1/attendance/my` — employee's own attendance only.
-- `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view, subject to restaurant scope.
-
-## Guard review and corrections
-
-- `POST /api/v1/attendance/{session_id}/reviews` — guard reports identity check or an exception. The guard cannot alter timestamps, pay rates, or approve payroll.
-- `POST /api/v1/attendance/{session_id}/adjustments` — authorized actor requests a correction with a reason.
-- `POST /api/v1/attendance/adjustments/{adjustment_id}/decision` — authorized approver accepts or rejects a correction. The original attendance events remain unchanged.
+- `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view within the active restaurant.
+- `POST /api/v1/attendance/{session_id}/reviews` — reports an exception; guard cannot change timestamps or pay rates.
+- `POST /api/v1/attendance/{session_id}/adjustments` — requests a correction with a reason.
+- `POST /api/v1/attendance/adjustments/{adjustment_id}/decision` — authorized approval/rejection; original events remain immutable.
 
 ## Authorization baseline
 
 | Capability | Owner | Manager | Guard | Employee |
 |---|---:|---:|---:|---:|
-| View all employees in restaurant | Yes | Yes | Limited | No |
+| View all employees | Yes | Yes | Limited | No |
 | View own attendance | Yes | Yes | Yes | Yes |
-| View restaurant attendance | Yes | Yes | Operational view | No |
-| Record QR attendance | System workflow | System workflow | May operate scanner | Self-service |
-| Report an exception | Yes | Yes | Yes | Yes |
+| View restaurant attendance | Yes | Yes | Operational | No |
+| Operate QR scanner | System workflow | System workflow | Yes | No |
+| Manage daily rosters and floor assignments | Yes | Yes | No | No |
+| View own daily assignment | Yes | Yes | Yes | Yes |
 | Change hourly pay rate | Yes | No by default | No | No |
-| Approve attendance correction | Yes | Configurable | No | No |
+| Report attendance exception | Yes | Yes | Yes | Yes |
 | View payroll summaries | Yes | Yes | No | Own only |
 
-Role permissions must be enforced on the server for every request. Hiding a button in the frontend is not authorization.
+Role permissions must be enforced server-side for every request. Hiding a button in the frontend is not authorization.
 
-## Attendance transaction invariants
+## Security and audit invariants
 
-1. A valid clock-in creates one session and one `clock_in` event in the same transaction.
-2. A valid clock-out closes the active session and creates one `clock_out` event in the same transaction.
-3. The partial unique index is the final concurrency guard against duplicate open sessions.
-4. Credential validation includes revocation and expiry checks. QR token values are high-entropy random secrets; PINs require a slow password hash (Argon2id or an equivalent approved password-hashing algorithm), not plain SHA-256.
-5. Failed credential attempts are rate-limited and security-logged without storing submitted secrets.
-6. Missing clock-outs become review exceptions. The server never invents an end time.
-7. Original attendance events are append-only. Corrections are separately requested, approved, and audited.
-
-## Error response shape
-
-```json
-{
-  "error": {
-    "code": "UNAUTHENTICATED",
-    "message": "Authentication is required."
-  }
-}
-```
-
-Initial error codes:
-- `UNAUTHENTICATED`
-- `FORBIDDEN`
-- `INVALID_CREDENTIAL`
-- `SESSION_EXPIRED`
-- `SESSION_REVOKED`
-- `RESTAURANT_MEMBERSHIP_REQUIRED`
-- `INVALID_RESTAURANT_MEMBERSHIP`
-- `CREDENTIAL_REVOKED`
-- `CREDENTIAL_EXPIRED`
-- `ATTENDANCE_SESSION_ALREADY_OPEN`
-- `ATTENDANCE_SESSION_NOT_OPEN`
-- `ATTENDANCE_SESSION_NEEDS_REVIEW`
-- `RESOURCE_NOT_FOUND`
-- `VALIDATION_ERROR`
-- `RATE_LIMITED`
-- `SCANNER_NOT_AUTHORIZED`
-- `SCAN_CHALLENGE_INVALID`
-- `SCAN_CHALLENGE_USED`
-- `SCAN_CHALLENGE_EXPIRED`
-- `ATTENDANCE_STATE_CHANGED`
-
-## Decisions still required before production
-
-- Phone verification and account recovery provider/process.
-- Session lifetime and idle timeout.
-- Whether the guard scans the employee's QR on a shared device, or the employee scans a restaurant QR on their own phone.
-- Whether a PIN is entered by the employee or checked by the guard.
-- Break treatment, overtime rules, rounding, and final payroll approval.
+- QR tokens are random high-entropy secrets; store only SHA-256 digest. PINs/passwords use Argon2id.
+- Attendance timestamps are generated by server/database clock.
+- Attendance events and audit history are append-only.
+- Daily assignment changes are append-only historized with actor, timestamp, and old/new values.
+- All reads/writes are restaurant-scoped. Composite foreign keys do not replace API authorization.
+- Payroll must not include unapproved or incomplete sessions. Break pay, overtime, rounding and final payroll approval remain undecided.
