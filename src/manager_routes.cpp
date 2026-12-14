@@ -20,6 +20,84 @@ void send_error(const Callback &callback, drogon::HttpStatusCode status, const c
     body["error"]["message"] = message;
     callback(make_response(body, status));
 }
+
+void get_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer.has_value()) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string work_date = request->getParameter("work_date");
+    if (work_date.size() != 10 || work_date[4] != '-' || work_date[7] != '-') {
+        send_error(callback, drogon::k400BadRequest, "INVALID_WORK_DATE", "work_date query parameter must use YYYY-MM-DD.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT $2::date::text AS work_date, "
+        "dr.id::text AS roster_id, COALESCE(dr.status, 'not_created') AS roster_status, "
+        "dr.published_at::text AS published_at, "
+        "COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        "'employee_id', e.id::text, 'employee_code', e.employee_code, "
+        "'full_name', e.full_name, 'day_status', COALESCE(des.status, 'active'), "
+        "'day_status_note', des.note, "
+        "'job_profiles', COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        "'profile_id', epp.id::text, 'position_code', epp.position_code, "
+        "'position_name', jp.display_name)) "
+        "FROM employee_position_profiles epp JOIN job_positions jp ON jp.code = epp.position_code "
+        "WHERE epp.restaurant_id = e.restaurant_id AND epp.employee_id = e.id "
+        "AND epp.status = 'active' AND jp.is_active = true), '[]'::jsonb), "
+        "'assignment', CASE WHEN dpa.id IS NULL THEN NULL ELSE jsonb_build_object("
+        "'assignment_id', dpa.id::text, 'position_code', dpa.position_code, "
+        "'work_area_id', dpa.work_area_id::text, 'work_area_name', rwa.display_name, "
+        "'note', dpa.assignment_note) END) ORDER BY e.full_name) "
+        "FROM employees e "
+        "LEFT JOIN daily_employee_statuses des ON des.restaurant_id = e.restaurant_id "
+        "AND des.employee_id = e.id AND des.roster_id = dr.id "
+        "LEFT JOIN daily_position_assignments dpa ON dpa.restaurant_id = e.restaurant_id "
+        "AND dpa.employee_id = e.id AND dpa.roster_id = dr.id "
+        "LEFT JOIN restaurant_work_areas rwa ON rwa.restaurant_id = dpa.restaurant_id "
+        "AND rwa.id = dpa.work_area_id "
+        "WHERE e.restaurant_id = s.restaurant_id AND e.employment_status = 'active'), "
+        "'[]'::jsonb)::text AS employees, "
+        "COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        "'id', wa.id::text, 'code', wa.code, 'name', wa.display_name) ORDER BY wa.sort_order, wa.display_name) "
+        "FROM restaurant_work_areas wa WHERE wa.restaurant_id = s.restaurant_id "
+        "AND wa.is_active = true), '[]'::jsonb)::text AS work_areas "
+        "FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "LEFT JOIN daily_rosters dr ON dr.restaurant_id = s.restaurant_id AND dr.work_date = $2::date "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager')",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                return;
+            }
+            Json::Value result;
+            result["work_date"] = rows[0]["work_date"].as<std::string>();
+            result["roster"]["id"] = rows[0]["roster_id"].isNull() ? Json::Value(Json::nullValue) : Json::Value(rows[0]["roster_id"].as<std::string>());
+            result["roster"]["status"] = rows[0]["roster_status"].as<std::string>();
+            result["roster"]["published_at"] = rows[0]["published_at"].isNull() ? Json::Value(Json::nullValue) : Json::Value(rows[0]["published_at"].as<std::string>());
+            Json::Reader reader;
+            Json::Value employees;
+            Json::Value areas;
+            reader.parse(rows[0]["employees"].as<std::string>(), employees);
+            reader.parse(rows[0]["work_areas"].as<std::string>(), areas);
+            result["employees"] = employees;
+            result["work_areas"] = areas;
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k400BadRequest, "INVALID_WORK_DATE", "The work_date is not a valid calendar date.");
+        },
+        token_hash, work_date);
+}
+
 void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback) {
     const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
     if (!bearer.has_value()) {
@@ -77,6 +155,11 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 }
 void register_manager_routes() {
+    drogon::app().registerHandler("/api/v1/manager/daily-roster",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            get_daily_roster(request, std::move(callback));
+        }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/manager/daily-status",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             set_daily_status(request, std::move(callback));
