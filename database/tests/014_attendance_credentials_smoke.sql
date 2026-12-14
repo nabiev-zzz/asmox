@@ -26,8 +26,8 @@ BEGIN
     INSERT INTO employees(restaurant_id, membership_id, employee_code, full_name)
     VALUES (v_restaurant, v_employee_membership, 'CR-001', 'Credential Employee') RETURNING id INTO v_employee;
 
-    v_qr_one := issue_employee_qr_credential(v_restaurant, v_owner_membership, v_employee, repeat('a',64));
-    v_qr_two := issue_employee_qr_credential(v_restaurant, v_owner_membership, v_employee, repeat('b',64));
+    v_qr_one := issue_employee_qr_credential(v_restaurant, v_owner_membership, v_employee, repeat('9',64));
+    v_qr_two := issue_employee_qr_credential(v_restaurant, v_owner_membership, v_employee, repeat('8',64));
     IF EXISTS (SELECT 1 FROM employee_credentials WHERE id = v_qr_one AND revoked_at IS NULL) THEN
         RAISE EXCEPTION 'Old QR credential was not revoked';
     END IF;
