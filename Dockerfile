@@ -10,6 +10,7 @@ RUN apt-get update \
        libargon2-dev \
        libdrogon-dev \
        libjsoncpp-dev \
+       libpq-dev \
        libssl-dev \
        zlib1g-dev \
        libmariadb-dev \
