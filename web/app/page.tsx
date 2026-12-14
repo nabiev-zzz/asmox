@@ -498,6 +498,7 @@ export default function HomePage() {
               {error && <div className="alert error">{error}</div>}
               {notice && <div className="alert success">{notice}</div>}
               <button className="primary full" disabled={busy}>{busy ? "Faollashtirilmoqda…" : "Taklifnomani qabul qilish"} <span>→</span></button>
+              <button type="button" className="secondary full" onClick={() => { setAuthMode("login"); setRoleInviteToken(""); setError(""); setNotice(""); }}>Kirish sahifasiga qaytish</button>
             </form>
           ) : authMode === "owner" ? (
             <form onSubmit={handleOwnerRegistration}>
