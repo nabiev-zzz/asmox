@@ -54,6 +54,7 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/012_atomic_daily_roster_assignments.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/013_off_removes_daily_assignment.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/014_assignment_audit_reassignment.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/015_work_area_catalog_guards.sql
 
       - name: Run database smoke tests
         env:
@@ -69,3 +70,4 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/008_daily_employee_off_status_smoke.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/009_atomic_employee_day_status_smoke.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/010_atomic_daily_roster_assignments_smoke.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/011_work_area_catalog_smoke.sql
