@@ -44,10 +44,14 @@ BEGIN
         IF SQLERRM <> 'EMPLOYEE_CAN_ONLY_REQUEST_OWN_CORRECTION' THEN RAISE; END IF;
     END;
 
-    UPDATE attendance_adjustments
-       SET status='approved', decided_by=v_manager, decided_at=clock_timestamp(),
-           decision_note='Verified against shift records'
-     WHERE id=v_adjustment;
+    PERFORM * FROM decide_attendance_adjustment(
+        v_restaurant, v_manager, v_adjustment, 'approved', 'Verified against shift records'
+    );
+
+    IF (SELECT clock_in_at FROM attendance_sessions WHERE id=v_session)
+       IS DISTINCT FROM (SELECT proposed_clock_in FROM attendance_adjustments WHERE id=v_adjustment) THEN
+        RAISE EXCEPTION 'Approved correction was not applied to the attendance session';
+    END IF;
 
     SELECT count(*) INTO v_count FROM attendance_adjustment_history
      WHERE restaurant_id=v_restaurant AND adjustment_id=v_adjustment;
