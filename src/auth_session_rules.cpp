@@ -4,7 +4,7 @@ namespace asmox::auth {
 
 SessionState evaluate_session(const SessionFacts &facts) {
     if (!facts.found) {
-        return SessionState::expired;
+        return SessionState::not_found;
     }
     if (facts.revoked) {
         return SessionState::revoked;
