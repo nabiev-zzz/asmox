@@ -494,6 +494,7 @@ export default function HomePage() {
       const history = await api("attendance/my");
       setMyAttendance(history.attendance || []);
     } catch (e) {
+      setScannerOpen(false);
       setError(e instanceof Error ? e.message : "Davomat QR-kodi qabul qilinmadi.");
     } finally {
       setBusy(false);
