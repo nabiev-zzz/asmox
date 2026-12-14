@@ -23,7 +23,9 @@ Public self-registration is disabled. An active owner/manager creates an employe
 Manager employee onboarding endpoints (implemented):
 - `POST /api/v1/manager/employees` — accepts `{ "employee_code": "EMP-001", "full_name": "Ali Valiyev", "phone": "+998901234567" }`; creates an active employee record and one-time invitation. Returns employee data, invitation ID, raw invitation token and expiry. Only active owner/manager sessions can create employees.
 - `GET /api/v1/manager/employee-invitations` — lists invitations in the selected restaurant with `pending`, `accepted`, `revoked` or `expired` state. Token values and hashes are never returned.
+- `PATCH /api/v1/manager/employee-invitations` — accepts `{ "invitation_id": "uuid" }`; revokes a pending invitation. Accepted invitations cannot be revoked.
 - `POST /api/v1/auth/accept-employee-invitation` — accepts `{ "token": "...", "password": "at-least-12-characters" }`; creates the user, employee membership and authenticated session atomically. The employee's display name and phone come from the manager-created employee record. The token cannot be reused.
+- `GET /api/v1/me/available-position-roles` — returns the active job-role catalog for the authenticated employee. Current active selectable roles are Runner and Ofitsiant; Bar, Razdacha, Mangal and Salat are work areas, not job titles.
 - After activation, the employee submits their role through `POST /api/v1/me/position-profiles`; the role remains pending until manager approval. The employee does not choose their work area.
 
 Account credentials use Argon2id password hashing and opaque server-side sessions. Phone OTP, SMS delivery, password recovery and account transfer for an already registered phone remain future work.
