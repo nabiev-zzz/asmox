@@ -12,18 +12,23 @@ export default function EmployeeQrScanner({ onScan, onError }: Props) {
   const [starting, setStarting] = useState(true);
 
   useEffect(() => {
-    let scanner: { start: (...args: any[]) => Promise<void>; stop: () => Promise<void>; clear: () => void; isScanning?: boolean } | null = null;
+    let scanner: any = null;
+    let scanLocked = false;
     let cancelled = false;
 
     void import("html5-qrcode").then(async ({ Html5Qrcode }) => {
       if (cancelled) return;
-      scanner = new Html5Qrcode(elementId);
+      const activeScanner = new Html5Qrcode(elementId);
+      scanner = activeScanner;
       try {
-        await scanner.start(
+        await activeScanner.start(
           { facingMode: "environment" },
           { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 },
           (decodedText: string) => {
-            if (!cancelled) onScan(decodedText);
+            if (!cancelled && !scanLocked) {
+              scanLocked = true;
+              void activeScanner.stop().catch(() => undefined).finally(() => onScan(decodedText));
+            }
           },
           () => undefined
         );
