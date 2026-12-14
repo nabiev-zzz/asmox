@@ -53,6 +53,7 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/011_grant_daily_status_function.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/012_atomic_daily_roster_assignments.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/013_off_removes_daily_assignment.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/014_assignment_audit_reassignment.sql
 
       - name: Run database smoke tests
         env:
