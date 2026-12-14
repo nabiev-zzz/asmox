@@ -5,6 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include <argon2.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
@@ -41,6 +42,47 @@ std::string sha256_hex(std::string_view value) {
         throw std::runtime_error("SHA-256 digest operation failed");
     }
     return to_hex(digest.data(), digest_length);
+}
+
+std::string hash_pin(std::string_view pin) {
+    if (pin.empty()) {
+        throw std::invalid_argument("PIN must not be empty");
+    }
+
+    constexpr std::uint32_t time_cost = 3;
+    constexpr std::uint32_t memory_cost_kib = 65536;
+    constexpr std::uint32_t parallelism = 1;
+    constexpr std::size_t salt_length = 16;
+    constexpr std::size_t hash_length = 32;
+    constexpr std::size_t encoded_length =
+        ARGON2_ENCODED_LEN(hash_length, salt_length);
+
+    std::array<unsigned char, salt_length> salt{};
+    if (RAND_bytes(salt.data(), static_cast<int>(salt.size())) != 1) {
+        throw std::runtime_error("Cryptographic salt generation failed");
+    }
+
+    std::array<char, encoded_length> encoded{};
+    const int result = argon2id_hash_encoded(
+        time_cost, memory_cost_kib, parallelism,
+        pin.data(), pin.size(),
+        salt.data(), salt.size(),
+        hash_length, encoded.data(), encoded.size());
+
+    if (result != ARGON2_OK) {
+        throw std::runtime_error("Argon2id PIN hashing failed");
+    }
+    return std::string(encoded.data());
+}
+
+bool verify_pin(std::string_view pin,
+                std::string_view encoded_hash) noexcept {
+    if (pin.empty() || encoded_hash.empty()) {
+        return false;
+    }
+
+    const std::string hash(encoded_hash);
+    return argon2id_verify(hash.c_str(), pin.data(), pin.size()) == ARGON2_OK;
 }
 
 }  // namespace asmox::security
