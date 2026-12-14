@@ -51,7 +51,8 @@ void importRestaurantDirectory() {
         return;
     }
     const std::string payload(
-        std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        (std::istreambuf_iterator<char>(input)),
+        std::istreambuf_iterator<char>());
     if (payload.empty() || payload == "[]\n" || payload == "[]") {
         LOG_INFO << "Restaurant directory seed is empty; skipping startup import.";
         return;
