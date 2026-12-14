@@ -40,20 +40,21 @@ unsigned short parsePort(const char *name, unsigned short defaultValue) {
 }
 
 void configureDatabase() {
-    drogon::orm::PostgresConfig config;
-    config.host = requiredEnv("ASMOX_DB_HOST");
-    config.port = parsePort("ASMOX_DB_PORT", 5432);
-    config.databaseName = requiredEnv("ASMOX_DB_NAME");
-    config.username = requiredEnv("ASMOX_DB_USER");
-    config.password = requiredEnv("ASMOX_DB_PASSWORD");
-    config.connectionNumber = 4;
-    config.name = "default";
-    config.isFast = false;
-    config.characterSet = "UTF-8";
-    config.timeout = 5.0;
-    config.autoBatch = false;
-
-    drogon::app().addDbClient(config);
+    drogon::app().createDbClient(
+        "postgresql",
+        requiredEnv("ASMOX_DB_HOST"),
+        parsePort("ASMOX_DB_PORT", 5432),
+        requiredEnv("ASMOX_DB_NAME"),
+        requiredEnv("ASMOX_DB_USER"),
+        requiredEnv("ASMOX_DB_PASSWORD"),
+        4,
+        "",
+        "default",
+        false,
+        "UTF-8",
+        5.0,
+        false
+    );
 }
 
 drogon::HttpResponsePtr jsonResponse(const Json::Value &body,
