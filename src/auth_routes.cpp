@@ -327,13 +327,25 @@ void login(const drogon::HttpRequestPtr &request,
 }
 
 
-void list_public_restaurants(const drogon::HttpRequestPtr &,
+void list_public_restaurants(const drogon::HttpRequestPtr &request,
                             ResponseCallback &&callback) {
     auto response_callback =
         std::make_shared<ResponseCallback>(std::move(callback));
+    std::string query = request->getParameter("q");
+    if (query.size() > 100) query.resize(100);
+    // Treat user input literally: SQL wildcard characters are escaped.
+    std::string pattern;
+    pattern.reserve(query.size() + 2);
+    pattern.push_back('%');
+    for (const char ch : query) {
+        if (ch == '%' || ch == '_' || ch == '\\\\') pattern.push_back('\\\\');
+        pattern.push_back(ch);
+    }
+    pattern.push_back('%');
     drogon::app().getDbClient()->execSqlAsync(
         "SELECT id::text, name FROM restaurants "
-        "WHERE is_active = true ORDER BY lower(name) LIMIT 200",
+        "WHERE is_active = true AND ($1 = '%%' OR name ILIKE $1 ESCAPE E'\\\\') "
+        "ORDER BY lower(name) LIMIT 1000",
         [response_callback](const drogon::orm::Result &rows) {
             Json::Value result;
             result["restaurants"] = Json::arrayValue;
@@ -349,7 +361,7 @@ void list_public_restaurants(const drogon::HttpRequestPtr &,
             send_error(*response_callback, drogon::k500InternalServerError,
                        "RESTAURANT_LIST_UNAVAILABLE",
                        "Restoranlar ro‘yxatini yuklab bo‘lmadi.");
-        });
+        }, pattern);
 }
 
 void register_employee(const drogon::HttpRequestPtr &request,
