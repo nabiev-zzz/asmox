@@ -335,30 +335,15 @@ def main():
                 "role": "guard"
             }
         )
-        expect(status, 201, body, "Employee can self-register at a selected restaurant")
-        employee_signup_token = body["access_token"]
-        check(body["memberships"][0]["role"] == "employee",
-              "Employee registration cannot self-assign manager or guard role")
-        status, employee_me = request("GET", "/api/v1/me", employee_signup_token)
-        expect(status, 200, employee_me, "Self-registered employee receives an authenticated session")
-        check(employee_me["membership"]["role"] == "employee",
-              "Employee session is linked to the selected restaurant as employee")
-        status, profile = request(
-            "POST", "/api/v1/me/position-profiles", employee_signup_token,
-            {"position_code": "runner", "profile_data": {}}
-        )
-        expect(status, 201, profile, "New employee can submit the initial Runner job profile")
-        check(profile["status"] == "pending",
-              "Runner job profile waits for manager approval")
-
+        expect(status, 403, body, "Public employee self-registration is blocked")
+        check(body.get("error", {}).get("code") == "MANAGER_INVITATION_REQUIRED",
+              "Employee account activation requires a Manager-issued invitation")
         self_employee_count = query_scalar(
-            "SELECT count(*) FROM employees e "
-            "JOIN restaurant_memberships rm ON rm.id=e.membership_id "
-            f"WHERE rm.restaurant_id='{RESTAURANT}' "
-            "AND rm.user_id=(SELECT id FROM users WHERE email='employee-signup@asmox.test')"
+            "SELECT count(*) FROM users WHERE email='employee-signup@asmox.test' "
+            "OR phone='+998991234568'"
         )
-        check(self_employee_count == "1",
-              "Employee registration creates exactly one employee profile")
+        check(self_employee_count == "0",
+              "Blocked employee registration creates no user or credentials")
 
 
         status, body = request(
