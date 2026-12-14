@@ -63,6 +63,7 @@ BEGIN;
 INSERT INTO restaurants(id,name) VALUES
  ('{RESTAURANT}','ASMOX HTTP E2E'),
  ('{OTHER_RESTAURANT}','ASMOX HTTP E2E Other Tenant');
+UPDATE restaurants SET region='Toshkent', district='Chilonzor', address='Test ko‘chasi 1' WHERE id='{RESTAURANT}';
 INSERT INTO users(id,email,display_name) VALUES
  ('{MANAGER_USER}','e2e-manager@asmox.test','E2E Manager'),
  ('{EMPLOYEE_USER}','e2e-employee@asmox.test','E2E Employee'),
@@ -161,6 +162,14 @@ def main():
         expect(status, 200, body, "Public restaurant directory is available")
         check(any(x["restaurant_id"] == RESTAURANT for x in body["restaurants"]),
               "Public directory lists active restaurants only")
+        status, body = request("GET", "/api/v1/restaurants?q=Chilonzor")
+        expect(status, 200, body, "Restaurant directory search accepts area names")
+        check(any(x["restaurant_id"] == RESTAURANT for x in body["restaurants"]),
+              "Restaurant directory search matches district metadata")
+        status, body = request("GET", "/api/v1/restaurants?q=definitely-not-a-restaurant")
+        expect(status, 200, body, "Restaurant directory search handles empty results")
+        check(body["restaurants"] == [],
+              "Restaurant directory returns no unrelated records for a non-match")
 
         status, body = request(
             "POST", "/api/v1/auth/register-owner",
