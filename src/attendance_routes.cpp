@@ -295,7 +295,7 @@ void confirm_attendance_scan(const drogon::HttpRequestPtr &request,
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
         "AND s.expires_at > clock_timestamp() AND u.is_active = true "
         "AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager', 'guard')",
+        "AND rm.role = 'guard'",
         [cb, pin, session_hash, challenge_hash](
             const drogon::orm::Result &rows) {
             if (rows.empty()) {
