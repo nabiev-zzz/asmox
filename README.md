@@ -30,7 +30,7 @@ The HTTP server now has:
 - `GET /health`: lightweight process liveness check.
 - `GET /ready`: asynchronous PostgreSQL connectivity check (`SELECT 1`); returns HTTP 200 when ready and HTTP 503 when the database is unavailable.
 
-Authentication session storage, opaque bearer-token parsing, session lifecycle decision rules, and password/token security primitives are implemented and covered by C++ tests. Login/logout HTTP handlers, database-backed request authentication middleware, protected attendance endpoints, and payroll calculations are not implemented yet. Do not expose database access to clients.
+Authentication HTTP endpoints now support password login, current-session inspection, restaurant membership selection, and logout/revocation using opaque bearer tokens and Argon2id password verification. A reusable authentication middleware for future protected business routes, employee registration, attendance endpoints, and payroll calculations are not implemented yet. Do not expose database access to clients.
 
 ## Database configuration
 
