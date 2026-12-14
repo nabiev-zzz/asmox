@@ -334,18 +334,26 @@ void list_public_restaurants(const drogon::HttpRequestPtr &request,
     std::string query = request->getParameter("q");
     if (query.size() > 100) query.resize(100);
     // Treat SQL wildcard characters as literal search text.
-    std::string pattern;
-    pattern.reserve(query.size() + 2);
-    pattern.push_back('%');
-    for (const char ch : query) {
-        if (ch == '%' || ch == '_' || ch == '!') pattern.push_back('!');
-        pattern.push_back(ch);
+    std::string pattern = "%";
+    if (!query.empty()) {
+        pattern.clear();
+        pattern.push_back('%');
+        for (const char ch : query) {
+            if (ch == '%' || ch == '_' || ch == '!') pattern.push_back('!');
+            pattern.push_back(ch);
+        }
+        pattern.push_back('%');
     }
-    pattern.push_back('%');
     drogon::app().getDbClient()->execSqlAsync(
-        "SELECT id::text, name FROM restaurants "
-        "WHERE is_active = true AND ($1 = '%' OR name ILIKE $1 ESCAPE '!') "
-        "ORDER BY lower(name) LIMIT 1000",
+        "SELECT id::text, name, region, district, address, category, is_claimed "
+        "FROM restaurants "
+        "WHERE is_active = true AND ("
+        "$1 = '%' OR name ILIKE $1 ESCAPE '!' "
+        "OR COALESCE(region, '') ILIKE $1 ESCAPE '!' "
+        "OR COALESCE(district, '') ILIKE $1 ESCAPE '!' "
+        "OR COALESCE(address, '') ILIKE $1 ESCAPE '!') "
+        "ORDER BY lower(name), COALESCE(region, ''), COALESCE(district, '') "
+        "LIMIT 1000",
         [response_callback](const drogon::orm::Result &rows) {
             Json::Value result;
             result["restaurants"] = Json::arrayValue;
@@ -353,6 +361,11 @@ void list_public_restaurants(const drogon::HttpRequestPtr &request,
                 Json::Value item;
                 item["restaurant_id"] = row["id"].as<std::string>();
                 item["name"] = row["name"].as<std::string>();
+                item["region"] = row["region"].isNull() ? "" : row["region"].as<std::string>();
+                item["district"] = row["district"].isNull() ? "" : row["district"].as<std::string>();
+                item["address"] = row["address"].isNull() ? "" : row["address"].as<std::string>();
+                item["category"] = row["category"].isNull() ? "" : row["category"].as<std::string>();
+                item["is_claimed"] = row["is_claimed"].as<bool>();
                 result["restaurants"].append(item);
             }
             (*response_callback)(json_response(result, drogon::k200OK));
