@@ -66,7 +66,15 @@ void create_employee_invitation(const drogon::HttpRequestPtr &request, Callback 
     }
     const std::string employee_code = (*body)["employee_code"].asString();
     const std::string full_name = (*body)["full_name"].asString();
-    const std::string phone = (*body)["phone"].asString();
+    std::string phone = (*body)["phone"].asString();
+    // Accept common human phone formatting, but store one canonical form.
+    std::string normalized_phone;
+    normalized_phone.reserve(phone.size());
+    for (const unsigned char ch : phone) {
+        if (ch >= '0' && ch <= '9') normalized_phone.push_back(static_cast<char>(ch));
+        else if (ch == '+' && normalized_phone.empty()) normalized_phone.push_back('+');
+    }
+    phone = std::move(normalized_phone);
     if (!valid_employee_code(employee_code) || full_name.empty() ||
         full_name.size() > 160 || full_name.find_first_not_of(" \t\r\n") == std::string::npos ||
         !valid_employee_phone(phone)) {
@@ -90,7 +98,7 @@ void create_employee_invitation(const drogon::HttpRequestPtr &request, Callback 
         "), created_employee AS ("
         " INSERT INTO employees(restaurant_id, employee_code, full_name, phone, hired_at) "
         " SELECT a.restaurant_id, $2, $3, $4, (clock_timestamp() AT TIME ZONE a.timezone)::date FROM actor a "
-        " WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.phone = $4) "
+        " WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.phone IS NOT NULL AND regexp_replace(u.phone, '[^0-9]', '', 'g') = regexp_replace($4, '[^0-9]', '', 'g')) "
         " RETURNING id, restaurant_id, employee_code, full_name, phone"
         "), created_invitation AS ("
         " INSERT INTO employee_invitations(restaurant_id, employee_id, invited_by, phone, token_hash, expires_at) "
