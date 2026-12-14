@@ -34,7 +34,7 @@ The HTTP server provides:
 - `GET /api/v1/manager/attendance-adjustments`: manager correction queue.
 - `PATCH /api/v1/manager/attendance-adjustments/decision`: manager approval or rejection.
 
-See [API v1 documentation](docs/api-v1.md) for request and response contracts. Do not expose database access to clients. Database CI applies all PostgreSQL migrations, runs database integrity tests, builds the Drogon API, starts it against PostgreSQL, and runs live HTTP end-to-end checks for attendance correction authorization, duplicate requests, tenant isolation, manager approval/rejection, and pending-queue behavior.
+See [API v1 documentation](docs/api-v1.md) for request and response contracts. Do not expose database access to clients. Database CI applies all PostgreSQL migrations, runs database integrity tests, builds the Drogon API, starts it against PostgreSQL, and runs live HTTP end-to-end checks for employee QR issuance, PIN verification, clock-in/clock-out, single-use challenges, manager attendance approval, correction requests, tenant isolation, immutable audit events, and rejection behavior.
 
 ## Database configuration
 
