@@ -75,6 +75,7 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/024_apply_attendance_adjustments.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/025_guard_only_qr_management.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/026_guard_only_qr_scanning.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/027_guard_qr_revocation.sql
 
       - name: Confirm adjustment migration is included
         run: grep -q 'attendance_adjustments_restaurant_id_id_uq' database/migrations/023_attendance_adjustment_integrity.sql
