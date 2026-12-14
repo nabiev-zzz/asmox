@@ -78,17 +78,6 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
-    IF NEW.accepted_at IS NOT NULL AND NOT EXISTS (
-        SELECT 1
-          FROM restaurant_memberships rm
-          JOIN users u ON u.id = rm.user_id
-         WHERE rm.restaurant_id = NEW.restaurant_id
-           AND rm.role = NEW.role
-           AND u.phone = NEW.phone
-    ) THEN
-        RAISE EXCEPTION 'Role invitation cannot be accepted before its matching membership exists'
-            USING ERRCODE = 'check_violation';
-    END IF;
     RETURN NEW;
 END;
 $function$;
@@ -96,6 +85,33 @@ $function$;
 CREATE TRIGGER restaurant_role_invitations_guard
 BEFORE INSERT OR UPDATE ON restaurant_role_invitations
 FOR EACH ROW EXECUTE FUNCTION guard_restaurant_role_invitation();
+
+-- The acceptance check is deferred so the atomic signup statement can create
+-- the user, membership, session and accepted state in one transaction.
+CREATE FUNCTION ensure_role_invitation_membership() RETURNS trigger
+LANGUAGE plpgsql AS $function$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+          FROM restaurant_role_invitations i
+          JOIN restaurant_memberships rm
+            ON rm.restaurant_id = i.restaurant_id
+           AND rm.role = i.role
+          JOIN users u ON u.id = rm.user_id AND u.phone = i.phone
+         WHERE i.id = NEW.id
+    ) THEN
+        RAISE EXCEPTION 'Accepted role invitation must have a matching membership'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE CONSTRAINT TRIGGER restaurant_role_invitation_membership_check
+AFTER UPDATE ON restaurant_role_invitations
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW WHEN (NEW.accepted_at IS NOT NULL)
+EXECUTE FUNCTION ensure_role_invitation_membership();
 
 DO $grant$
 BEGIN
