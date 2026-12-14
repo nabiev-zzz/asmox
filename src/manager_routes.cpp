@@ -149,6 +149,75 @@ void change_roster_state(const drogon::HttpRequestPtr &request, Callback &&callb
         token_hash, work_date);
 }
 
+
+void save_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer.has_value()) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("work_date") ||
+        !(*body)["work_date"].isString() || !body->isMember("assignments") ||
+        !(*body)["assignments"].isArray()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST", "work_date and assignments array are required.");
+        return;
+    }
+    const std::string work_date = (*body)["work_date"].asString();
+    if (work_date.size() != 10 || work_date[4] != '-' || work_date[7] != '-') {
+        send_error(callback, drogon::k400BadRequest, "INVALID_WORK_DATE", "work_date must use YYYY-MM-DD.");
+        return;
+    }
+    const auto &assignments = (*body)["assignments"];
+    for (const auto &item : assignments) {
+        if (!item.isObject() || !item.isMember("employee_id") || !item["employee_id"].isString() ||
+            !item.isMember("position_profile_id") || !item["position_profile_id"].isString() ||
+            !item.isMember("position_code") || !item["position_code"].isString() ||
+            !item.isMember("work_area_id") || !item["work_area_id"].isString() ||
+            (item.isMember("note") && !item["note"].isNull() && !item["note"].isString())) {
+            send_error(callback, drogon::k400BadRequest, "INVALID_ASSIGNMENT",
+                       "Each assignment requires employee_id, position_profile_id, position_code, work_area_id and an optional string note.");
+            return;
+        }
+        const auto role = item["position_code"].asString();
+        if (role != "runner" && role != "waiter") {
+            send_error(callback, drogon::k400BadRequest, "INVALID_ASSIGNMENT_ROLE",
+                       "Only runner and waiter employees can receive daily work-area assignments.");
+            return;
+        }
+    }
+    const std::string assignments_json = assignments.toStyledString();
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT result.roster_id::text AS roster_id, result.assignments_count "
+        "FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "CROSS JOIN LATERAL save_daily_roster_assignments(s.restaurant_id, $2::date, s.membership_id, $3::jsonb) AS result "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager')",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED",
+                           "An active owner or manager session is required.");
+                return;
+            }
+            Json::Value result;
+            result["status"] = "saved";
+            result["roster_id"] = rows[0]["roster_id"].as<std::string>();
+            result["assignments_count"] = rows[0]["assignments_count"].as<int>();
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k400BadRequest, "DAILY_ROSTER_REJECTED",
+                       "The roster could not be saved. Check employee profiles, OFF status, work areas and roster state.");
+        },
+        token_hash, work_date, assignments_json);
+}
+
 void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback) {
     const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
     if (!bearer.has_value()) {
@@ -206,6 +275,10 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 }
 void register_manager_routes() {
+    drogon::app().registerHandler("/api/v1/manager/daily-roster",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            save_daily_roster(request, std::move(callback));
+        }, {drogon::Put});
     drogon::app().registerHandler("/api/v1/manager/daily-roster/publish",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             change_roster_state(request, std::move(callback), "published");
