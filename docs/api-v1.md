@@ -39,6 +39,14 @@ Owner registration endpoint (implemented):
 - `POST /api/v1/auth/register-owner` — accepts `{ "full_name": "...", "restaurant_name": "...", "phone": "...", "email": "...", "password": "..." }`. At least one of phone or email is required; password must be 12–128 characters. A single PostgreSQL statement atomically creates the user, restaurant, `owner` membership and initial session. The role is hard-coded server-side and is never accepted from the request. Duplicate phone/email values are rejected by database uniqueness constraints.
 - The current first-release flow does not yet send phone OTP or email verification. Contact ownership verification and business/restaurant verification must be added before treating these accounts as fully verified in production.
 
+Owner-controlled Manager and Guard appointments (implemented):
+- `POST /api/v1/owner/role-invitations` — accepts { "phone": "+998901234567", "role": "manager" | "guard" }. Only an active Owner session can create an invitation. The server fixes the invited role; client input cannot create another Owner or Employee. The invitation expires after 7 days and returns a one-time token for private sharing.
+- `GET /api/v1/owner/role-invitations` — returns active Manager/Guard memberships and invitation states for the Owner's restaurant. Raw invitation tokens and token hashes are never returned.
+- `PATCH /api/v1/owner/role-invitations` — accepts { "invitation_id": "uuid" } and revokes an open invitation. Accepted invitations cannot be revoked.
+- `POST /api/v1/auth/accept-role-invitation` — accepts { "token": "...", "full_name": "...", "password": "at-least-12-characters" }. The invited role and phone come from the stored invitation, not the request. It creates the user, Manager/Guard membership and session atomically. Tokens are single-use.
+- Existing phone accounts cannot be invited through this first-release flow; account linking is a later feature. The invite URL/token is manually shared by the Owner; SMS delivery and phone OTP verification are not integrated yet.
+- Manager and Guard roles cannot create or view these invitations. Manager retains daily restaurant operations; Guard remains restricted to QR attendance.
+
 - `POST /api/v1/auth/login` — accepts `{ "identifier": "email-or-phone", "password": "..." }`, verifies Argon2id password and creates an opaque 256-bit bearer token; only its SHA-256 digest is stored. Default session lifetime is 24 hours; configure `ASMOX_SESSION_TTL_SECONDS` between 300 and 2592000 seconds. The response includes the active restaurant memberships so the client can present a restaurant selector.
 - `POST /api/v1/auth/select-restaurant` — accepts `{ "restaurant_id": "uuid" }` and binds the session to an active membership belonging to the user.
 - `GET /api/v1/me` — returns authenticated user and membership context.
