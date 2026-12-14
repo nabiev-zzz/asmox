@@ -16,7 +16,7 @@
 .roster-toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.compact{min-height:34px;padding:8px 10px;font-size:10px}.assignment-select{min-width:150px;max-width:190px;padding:8px 9px;border-radius:8px;border:1px solid #34434d;background:#0d171f;color:#dce8eb;font-size:10px}
 @media(max-width:700px){.roster-toolbar{width:100%}.roster-toolbar>*{flex:1}.assignment-select{flex:1;max-width:none}}
 
-.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;margin:16px 0 22px;border:1px solid #2b3b43;border-radius:10px;background:#0b141b}
+.auth-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:4px;margin:16px 0 22px;border:1px solid #2b3b43;border-radius:10px;background:#0b141b}
 .auth-tab{min-height:40px;border:0;border-radius:7px;background:transparent;color:#91a5aa;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
 .auth-tab.active{background:#1b3432;color:#9be3c7;box-shadow:inset 0 0 0 1px #315b50}
 .auth-card>form h2{margin:0 0 7px}
