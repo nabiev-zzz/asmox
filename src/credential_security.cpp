@@ -64,7 +64,7 @@ std::string hash_pin(std::string_view pin) {
         throw std::runtime_error("Cryptographic salt generation failed");
     }
 
-    std::string encoded(encoded_length, '\\0');
+    std::string encoded(encoded_length, '\0');
     const int result = argon2id_hash_encoded(
         time_cost, memory_cost_kib, parallelism,
         pin.data(), pin.size(),
