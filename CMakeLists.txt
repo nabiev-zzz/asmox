@@ -21,6 +21,7 @@ add_executable(asmox-api
     src/manager_routes.cpp
     src/owner_routes.cpp
     src/attendance_routes.cpp
+    src/guard_report_routes.cpp
     src/authentication.cpp
     src/auth_session_rules.cpp
     src/attendance_rules.cpp
