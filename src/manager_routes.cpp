@@ -168,6 +168,107 @@ void update_work_area(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 
 
+
+void list_my_position_profiles(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT COALESCE(jsonb_agg(jsonb_build_object("
+        "'profile_id', p.id::text, 'position_code', p.position_code, "
+        "'position_name', jp.display_name, 'status', p.status, "
+        "'rejection_reason', p.rejection_reason, 'submitted_at', p.created_at, "
+        "'decided_at', p.approved_at) ORDER BY p.created_at DESC) "
+        "FILTER (WHERE p.id IS NOT NULL), '[]'::jsonb)::text AS profiles "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "LEFT JOIN employees e ON e.restaurant_id = rm.restaurant_id AND e.membership_id = rm.id "
+        "LEFT JOIN employee_position_profiles p ON p.restaurant_id = e.restaurant_id AND p.employee_id = e.id "
+        "LEFT JOIN job_positions jp ON jp.code = p.position_code "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'employee' GROUP BY s.restaurant_id",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "EMPLOYEE_ACCESS_REQUIRED", "An active employee membership is required.");
+                return;
+            }
+            Json::Value result;
+            Json::Reader reader;
+            reader.parse(rows[0]["profiles"].as<std::string>(), result["profiles"]);
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k500InternalServerError, "POSITION_PROFILES_UNAVAILABLE", "Your job-role profiles could not be loaded.");
+        },
+        token_hash);
+}
+
+void submit_my_position_profile(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("position_code") ||
+        !(*body)["position_code"].isString()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST", "position_code is required.");
+        return;
+    }
+    const std::string position_code = (*body)["position_code"].asString();
+    Json::Value profile_data(Json::objectValue);
+    if (body->isMember("profile_data") && !(*body)["profile_data"].isNull()) {
+        if (!(*body)["profile_data"].isObject()) {
+            send_error(callback, drogon::k400BadRequest, "INVALID_PROFILE_DATA", "profile_data must be a JSON object.");
+            return;
+        }
+        profile_data = (*body)["profile_data"];
+    }
+    if (position_code.empty() || position_code.size() > 40) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_POSITION_CODE", "position_code is invalid.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    const std::string profile_json = profile_data.toStyledString();
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code, profile_data) "
+        "SELECT s.restaurant_id, e.id, jp.code, $3::jsonb "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "JOIN employees e ON e.restaurant_id = rm.restaurant_id AND e.membership_id = rm.id "
+        "JOIN job_positions jp ON jp.code = $2 AND jp.is_active = true "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'employee' AND e.employment_status = 'active' "
+        "RETURNING id::text AS profile_id, position_code, status, created_at",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "EMPLOYEE_OR_POSITION_NOT_AVAILABLE",
+                           "An active employee record and selectable job role are required.");
+                return;
+            }
+            Json::Value result;
+            result["profile_id"] = rows[0]["profile_id"].as<std::string>();
+            result["position_code"] = rows[0]["position_code"].as<std::string>();
+            result["status"] = rows[0]["status"].as<std::string>();
+            result["submitted_at"] = rows[0]["created_at"].as<std::string>();
+            (*shared_callback)(make_response(result, drogon::k201Created));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k409Conflict, "POSITION_PROFILE_CONFLICT",
+                       "This job role is already pending or approved, or the profile could not be submitted.");
+        },
+        token_hash, position_code, profile_json);
+}
+
 void list_position_approvals(const drogon::HttpRequestPtr &request, Callback &&callback) {
     const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
     if (!bearer) {
@@ -531,6 +632,15 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 }
 void register_manager_routes() {
+    drogon::app().registerHandler("/api/v1/me/position-profiles",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            list_my_position_profiles(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/me/position-profiles",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            submit_my_position_profile(request, std::move(callback));
+        }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/manager/position-approvals",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             list_position_approvals(request, std::move(callback));
