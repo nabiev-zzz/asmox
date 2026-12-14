@@ -1,6 +1,9 @@
 -- Attendance correction request integrity and immutable history.
 BEGIN;
 
+ALTER TABLE attendance_adjustments
+    ADD CONSTRAINT attendance_adjustments_restaurant_id_id_uq UNIQUE (restaurant_id, id);
+
 CREATE TABLE attendance_adjustment_history (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     restaurant_id       uuid NOT NULL,
