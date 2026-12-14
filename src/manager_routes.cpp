@@ -103,7 +103,7 @@ void create_employee_invitation(const drogon::HttpRequestPtr &request, Callback 
         [shared_callback, raw_invitation_token](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "EMPLOYEE_INVITATION_NOT_CREATED",
-                           "An active owner/manager session is required; the phone may already belong to an account.");
+                           "An active manager session is required; the phone may already belong to an account.");
                 return;
             }
             Json::Value result;
@@ -151,7 +151,7 @@ void list_employee_invitations(const drogon::HttpRequestPtr &request, Callback &
         "AND rm.role = 'manager' GROUP BY s.restaurant_id",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
-                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active manager session is required.");
                 return;
             }
             Json::Value result;
@@ -188,7 +188,7 @@ void list_work_areas(const drogon::HttpRequestPtr &request, Callback &&callback)
         "AND rm.role = 'manager' GROUP BY s.restaurant_id",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
-                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active manager session is required.");
                 return;
             }
             Json::Value result;
@@ -234,7 +234,7 @@ void create_work_area(const drogon::HttpRequestPtr &request, Callback &&callback
         "RETURNING id::text, code, display_name, is_active",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
-                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active manager session is required.");
                 return;
             }
             Json::Value result;
@@ -510,7 +510,7 @@ void list_position_approvals(const drogon::HttpRequestPtr &request, Callback &&c
         "AND rm.role = 'manager' GROUP BY s.restaurant_id",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
-                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active manager session is required.");
                 return;
             }
             Json::Value result;
@@ -647,7 +647,7 @@ void get_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callback
         "AND rm.role = 'manager'",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
-                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active manager session is required.");
                 return;
             }
             Json::Value result;
@@ -774,7 +774,7 @@ void save_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callbac
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED",
-                           "An active owner or manager session is required.");
+                           "An active manager session is required.");
                 return;
             }
             Json::Value result;
@@ -832,7 +832,7 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
         "AND rm.role = 'manager'",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
-                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active manager session is required.");
                 return;
             }
             Json::Value result;
