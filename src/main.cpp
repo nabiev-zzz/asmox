@@ -1,6 +1,77 @@
 #include <drogon/drogon.h>
+#include <drogon/orm/DbClient.h>
+
+#include <charconv>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace {
+
+std::string requiredEnv(const char *name) {
+    const char *value = std::getenv(name);
+    if (value == nullptr || *value == '\0') {
+        throw std::runtime_error(std::string("Missing required environment variable: ") + name);
+    }
+    return value;
+}
+
+unsigned short databasePort() {
+    const char *value = std::getenv("ASMOX_DB_PORT");
+    if (value == nullptr || *value == '\0') {
+        return 5432;
+    }
+
+    unsigned int parsed = 0;
+    const std::string_view input(value);
+    const auto result = std::from_chars(input.data(), input.data() + input.size(), parsed);
+    if (result.ec != std::errc{} || result.ptr != input.data() + input.size() ||
+        parsed == 0 || parsed > 65535) {
+        throw std::runtime_error("ASMOX_DB_PORT must be an integer between 1 and 65535");
+    }
+    return static_cast<unsigned short>(parsed);
+}
+
+void configureDatabase() {
+    drogon::orm::PostgresConfig config;
+    config.host = requiredEnv("ASMOX_DB_HOST");
+    config.port = databasePort();
+    config.databaseName = requiredEnv("ASMOX_DB_NAME");
+    config.username = requiredEnv("ASMOX_DB_USER");
+    config.password = requiredEnv("ASMOX_DB_PASSWORD");
+    config.connectionNumber = 4;
+    config.name = "default";
+    config.isFast = false;
+    config.characterSet = "UTF-8";
+    config.timeout = 5.0;
+    config.autoBatch = false;
+    config.reconnectInterval = 1.0;
+
+    drogon::app().addDbClient(config);
+}
+
+drogon::HttpResponsePtr jsonResponse(const Json::Value &body,
+                                     drogon::HttpStatusCode status) {
+    auto response = drogon::HttpResponse::newHttpJsonResponse(body);
+    response->setStatusCode(status);
+    return response;
+}
+
+}  // namespace
 
 int main() {
+    try {
+        configureDatabase();
+    } catch (const std::exception &error) {
+        // Startup errors identify missing/invalid configuration only.
+        // Never print database credentials or connection strings.
+        LOG_FATAL << "ASMOX startup configuration error: " << error.what();
+        return 1;
+    }
+
     drogon::app()
         .addListener("0.0.0.0", 8080)
         .setThreadNum(1)
@@ -12,9 +83,40 @@ int main() {
                 body["status"] = "ok";
                 body["service"] = "asmox-api";
                 body["version"] = "0.1.0";
+                callback(jsonResponse(body, drogon::k200OK));
+            },
+            {drogon::Get}
+        )
+        .registerHandler(
+            "/ready",
+            [](const drogon::HttpRequestPtr &,
+               std::function<void(const drogon::HttpResponsePtr &)> &&callback) {
+                auto responseCallback =
+                    std::make_shared<std::function<void(const drogon::HttpResponsePtr &)>>(std::move(callback));
 
-                auto response = drogon::HttpResponse::newHttpJsonResponse(body);
-                callback(response);
+                try {
+                    auto database = drogon::app().getDbClient();
+                    database->execSqlAsync(
+                        "SELECT 1",
+                        [responseCallback](const drogon::orm::Result &) {
+                            Json::Value body;
+                            body["status"] = "ready";
+                            body["database"] = "ok";
+                            (*responseCallback)(jsonResponse(body, drogon::k200OK));
+                        },
+                        [responseCallback](const std::exception_ptr &) {
+                            Json::Value body;
+                            body["status"] = "not_ready";
+                            body["database"] = "unavailable";
+                            (*responseCallback)(jsonResponse(body, drogon::k503ServiceUnavailable));
+                        }
+                    );
+                } catch (...) {
+                    Json::Value body;
+                    body["status"] = "not_ready";
+                    body["database"] = "unavailable";
+                    (*responseCallback)(jsonResponse(body, drogon::k503ServiceUnavailable));
+                }
             },
             {drogon::Get}
         )
