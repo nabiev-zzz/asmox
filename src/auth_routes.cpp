@@ -689,8 +689,8 @@ void accept_role_invitation(const drogon::HttpRequestPtr &request,
         ") SELECT u.id::text AS user_id, u.display_name, "
         "m.id::text AS membership_id, m.restaurant_id::text, m.role, "
         "r.name AS restaurant_name, s.expires_at::text "
-        "FROM created_session s JOIN users u ON u.id = s.user_id "
-        "JOIN restaurant_memberships m ON m.id = s.membership_id "
+        "FROM created_session s JOIN created_user u ON u.id = s.user_id "
+        "JOIN created_membership m ON m.id = s.membership_id "
         "JOIN restaurants r ON r.id = s.restaurant_id",
         [response_callback, raw_session_token](
             const drogon::orm::Result &rows) {
