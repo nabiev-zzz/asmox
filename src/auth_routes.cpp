@@ -145,16 +145,48 @@ void login(const drogon::HttpRequestPtr &request,
                 "RETURNING expires_at::text",
                 [response_callback, raw_token, user_id, display_name](
                     const drogon::orm::Result &sessions) {
-                    Json::Value body;
-                    body["access_token"] = raw_token;
-                    body["token_type"] = "Bearer";
-                    body["expires_at"] =
+                    const std::string expires_at =
                         sessions[0]["expires_at"].as<std::string>();
-                    body["user"]["id"] = user_id;
-                    body["user"]["display_name"] = display_name;
-                    body["memberships"] = Json::arrayValue;
-                    (*response_callback)(
-                        json_response(body, drogon::k200OK));
+                    drogon::app().getDbClient()->execSqlAsync(
+                        "SELECT rm.id::text AS membership_id, "
+                        "rm.restaurant_id::text, rm.role, r.name AS restaurant_name "
+                        "FROM restaurant_memberships rm "
+                        "JOIN restaurants r ON r.id = rm.restaurant_id "
+                        "WHERE rm.user_id = $1::uuid "
+                        "AND rm.is_active = true AND r.is_active = true "
+                        "ORDER BY r.name",
+                        [response_callback, raw_token, user_id,
+                         display_name, expires_at](
+                            const drogon::orm::Result &memberships) {
+                            Json::Value body;
+                            body["access_token"] = raw_token;
+                            body["token_type"] = "Bearer";
+                            body["expires_at"] = expires_at;
+                            body["user"]["id"] = user_id;
+                            body["user"]["display_name"] = display_name;
+                            body["memberships"] = Json::arrayValue;
+                            for (const auto &membership : memberships) {
+                                Json::Value item;
+                                item["membership_id"] =
+                                    membership["membership_id"].as<std::string>();
+                                item["restaurant_id"] =
+                                    membership["restaurant_id"].as<std::string>();
+                                item["role"] =
+                                    membership["role"].as<std::string>();
+                                item["restaurant_name"] =
+                                    membership["restaurant_name"].as<std::string>();
+                                body["memberships"].append(item);
+                            }
+                            (*response_callback)(
+                                json_response(body, drogon::k200OK));
+                        },
+                        [response_callback](const std::exception_ptr &) {
+                            send_error(*response_callback,
+                                       drogon::k500InternalServerError,
+                                       "MEMBERSHIP_LOOKUP_FAILED",
+                                       "Could not load restaurant memberships.");
+                        },
+                        user_id);
                 },
                 [response_callback](const std::exception_ptr &) {
                     send_error(*response_callback,
