@@ -26,12 +26,12 @@ BEGIN
         VALUES (r_id, 'AT-001', 'Atomic Scan Employee') RETURNING id INTO e_id;
     INSERT INTO employee_credentials(
         restaurant_id, employee_id, credential_type, secret_hash
-    ) VALUES (r_id, e_id, 'qr_token', repeat('a', 64))
+    ) VALUES (r_id, e_id, 'qr_token', repeat('f', 64))
       RETURNING id INTO qr_id;
 
     SELECT * INTO issued
       FROM issue_attendance_scan_challenge(
-        r_id, guard_id, repeat('a', 64), repeat('b', 64), repeat('c', 64)
+        r_id, guard_id, repeat('f', 64), repeat('b', 64), repeat('c', 64)
       );
 
     IF issued.intended_action <> 'clock_in' THEN
@@ -68,7 +68,7 @@ BEGIN
     -- The next scan for this employee must be clock_out.
     SELECT * INTO issued
       FROM issue_attendance_scan_challenge(
-        r_id, guard_id, repeat('a', 64), repeat('b', 64), repeat('d', 64)
+        r_id, guard_id, repeat('f', 64), repeat('b', 64), repeat('d', 64)
       );
     IF issued.intended_action <> 'clock_out' THEN
         RAISE EXCEPTION 'TEST FAILED: second scan should request clock_out';
