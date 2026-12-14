@@ -339,6 +339,23 @@ def main():
             MANAGER_TOKEN
         )
         expect(status, 200, body, "Manager daily report remains available after approval")
+        credential_id = query_scalar(
+            f"SELECT id::text FROM employee_credentials WHERE restaurant_id='{RESTAURANT}' "
+            f"AND employee_id='{EMPLOYEE_ID}' AND credential_type='qr_token' "
+            f"AND secret_hash='{qr_hash}' AND revoked_at IS NULL"
+        )
+        status, body = request(
+            "PATCH", "/api/v1/guard/employee-qr/revoke", GUARD_TOKEN,
+            {"credential_id": credential_id}
+        )
+        expect(status, 200, body, "Guard can explicitly revoke an employee QR credential")
+        check(body["status"] == "revoked", "QR revocation is confirmed")
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
+            {"qr_token": qr_token}
+        )
+        expect(status, 403, body, "A revoked QR token cannot start another attendance scan")
+
         check(body["summary"]["approved"] >= 1,
               "Manager daily summary counts the approved attendance session")
         check(any(x["session_id"] == qr_session_id and x["status"] == "approved"
