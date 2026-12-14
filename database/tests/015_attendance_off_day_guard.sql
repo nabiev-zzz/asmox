@@ -4,6 +4,8 @@ DECLARE
     v_restaurant uuid;
     v_user uuid;
     v_manager uuid;
+    v_guard_user uuid;
+    v_guard uuid;
     v_employee uuid;
     v_credential uuid;
     v_roster uuid;
@@ -17,6 +19,11 @@ BEGIN
         RETURNING id INTO v_user;
     INSERT INTO restaurant_memberships(restaurant_id, user_id, role)
         VALUES (v_restaurant, v_user, 'manager') RETURNING id INTO v_manager;
+    INSERT INTO users(email, display_name)
+        VALUES ('attendance-off-guard@example.test', 'Attendance OFF Guard')
+        RETURNING id INTO v_guard_user;
+    INSERT INTO restaurant_memberships(restaurant_id, user_id, role)
+        VALUES (v_restaurant, v_guard_user, 'guard') RETURNING id INTO v_guard;
     INSERT INTO employees(restaurant_id, employee_code, full_name)
         VALUES (v_restaurant, 'OFF-001', 'OFF Employee') RETURNING id INTO v_employee;
     INSERT INTO employee_credentials(restaurant_id, employee_id, credential_type, secret_hash)
@@ -33,7 +40,7 @@ BEGIN
 
     BEGIN
         PERFORM * FROM issue_attendance_scan_challenge(
-            v_restaurant, v_manager, repeat('7',64), repeat('6',64), repeat('5',64)
+            v_restaurant, v_guard, repeat('7',64), repeat('6',64), repeat('5',64)
         );
         RAISE EXCEPTION 'OFF employee was issued a scan challenge';
     EXCEPTION WHEN check_violation THEN
