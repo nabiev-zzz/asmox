@@ -20,11 +20,32 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 - Drogon HTTP framework
 - PostgreSQL
 - CMake
-- GoogleTest (planned)
 
 ## Repository status
 
-This repository contains the C++ backend scaffold, PostgreSQL schema, scan-challenge workflow, and credential security primitives. PostgreSQL 16 CI validates the schema, one-time challenge lifecycle, and atomic clock-in/clock-out database functions. C++ CI compiles and tests attendance state rules, cryptographically random QR token generation, SHA-256 token digests, and Argon2id PIN hashing/verification. HTTP authentication, QR scan endpoints, and payroll calculations remain to be implemented.
+The repository contains the C++ backend scaffold, PostgreSQL schema, one-time scan-challenge workflow, and credential security primitives. PostgreSQL 16 CI validates the schema and atomic attendance workflow. C++ CI compiles and tests attendance state rules, cryptographically random QR token generation, SHA-256 token digests, and Argon2id PIN hashing/verification.
+
+The HTTP server now has:
+- `GET /health`: lightweight process liveness check.
+- `GET /ready`: asynchronous PostgreSQL connectivity check (`SELECT 1`); returns HTTP 200 when ready and HTTP 503 when the database is unavailable.
+
+Authentication, protected attendance HTTP endpoints, and payroll calculations are not implemented yet. Do not expose database access to clients.
+
+## Database configuration
+
+Set these environment variables before starting the server:
+
+| Variable | Required | Description |
+|---|---:|---|
+| `ASMOX_DB_HOST` | Yes | PostgreSQL host |
+| `ASMOX_DB_PORT` | No | PostgreSQL port; defaults to `5432` |
+| `ASMOX_DB_NAME` | Yes | Database name |
+| `ASMOX_DB_USER` | Yes | Dedicated least-privilege application role |
+| `ASMOX_DB_PASSWORD` | Yes | Application role password |
+
+See `.env.example` for variable names and placeholder values. The application does not automatically load `.env`; configure environment variables in your shell or hosting provider's secret settings. Never commit actual credentials.
+
+Use a dedicated database role for the API. Do not use the PostgreSQL superuser, project owner, or migration-owner account at runtime. Grant only the table and function permissions the API needs.
 
 ## Security principles
 
@@ -39,9 +60,7 @@ This repository contains the C++ backend scaffold, PostgreSQL schema, scan-chall
 
 ## Local development
 
-Requirements: C++20 compiler, CMake 3.20+, Drogon, OpenSSL, Argon2, and PostgreSQL.
-
-CI: [PostgreSQL integration checks](https://github.com/nabiev-zzz/asmox/actions/runs/49271345678) · [C++ security/domain checks](https://github.com/nabiev-zzz/asmox/actions/runs/49272015151)
+Requirements: C++20 compiler, CMake 3.20+, Drogon with PostgreSQL support, OpenSSL, Argon2, and PostgreSQL.
 
 ```bash
 cmake -S . -B build
@@ -49,4 +68,4 @@ cmake --build build
 ./build/asmox-api
 ```
 
-The initial scaffold is being prepared for cloud-based development and deployment.
+CI: [PostgreSQL integration checks](https://github.com/nabiev-zzz/asmox/actions/runs/49271345678) · [C++ security/domain checks](https://github.com/nabiev-zzz/asmox/actions/runs/49272015151)
