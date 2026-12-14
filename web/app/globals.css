@@ -51,3 +51,14 @@
 .logout-button:hover{border-color:#63b99b;color:#9be3c7;background:#152721}
 .logout-button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:700px){.logout-button{font-size:10px;padding:7px 9px;min-height:36px}}
+
+
+/* Dedicated Runner / Waiter employee dashboard */
+.employee-welcome{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 24px;margin-bottom:16px;border:1px solid #29443f;border-radius:18px;background:radial-gradient(circle at 90% 10%,#1d494044,transparent 38%),linear-gradient(120deg,#142b2a,#111c25 72%);min-width:0}
+.employee-welcome-copy{min-width:0}.employee-welcome h2{font-size:clamp(22px,3vw,30px);letter-spacing:-.045em;margin:7px 0 5px}.employee-welcome p{margin:0;color:#9aadb4;font-size:13px;line-height:1.5}
+.position-chip{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:8px 14px;border:1px solid #3c7667;border-radius:999px;background:#193a32;color:#9be3c7;font-size:11px;font-weight:800;letter-spacing:.04em}.position-chip.waiter{border-color:#4b6287;background:#202f47;color:#b8d1ff}
+.workplace-card{display:flex;align-items:center;gap:17px;padding:22px;margin-bottom:16px;border:1px solid #31554d;border-radius:16px;background:linear-gradient(115deg,#17332f,#14212a 76%);min-width:0;box-shadow:0 12px 32px #00000018}
+.workplace-icon{display:grid;place-items:center;flex:0 0 54px;width:54px;height:54px;border-radius:15px;background:#24483e;color:#9be3c7;font-size:28px}.workplace-main{flex:1;min-width:0}.workplace-main h3{font-size:clamp(19px,2.4vw,25px);letter-spacing:-.035em;margin:6px 0}.workplace-main p{margin:0;color:#9aadb4;font-size:12px;line-height:1.55}.workplace-main small{display:block;margin-top:8px;color:#c4d4d1;font-size:11px;overflow-wrap:anywhere}
+.workplace-status{flex-shrink:0;padding:7px 10px;border-radius:999px;background:#1b3b33;color:#8cdbb9;font-size:9px;font-weight:800;letter-spacing:.08em}.employee-metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:16px}
+@media(max-width:700px){.employee-welcome{padding:18px 16px;border-radius:14px;align-items:flex-start}.employee-welcome p{font-size:11px}.position-chip{min-height:32px;padding:7px 10px;font-size:10px}.workplace-card{align-items:flex-start;flex-wrap:wrap;padding:17px;gap:12px;border-radius:14px}.workplace-icon{flex-basis:44px;width:44px;height:44px;font-size:23px;border-radius:12px}.workplace-main{flex:1 1 calc(100% - 58px)}.workplace-status{margin-left:56px}.employee-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.employee-metrics .metric-card{min-width:0}.employee-metrics .metric-card strong{font-size:clamp(18px,5vw,24px)}}
+@media(max-width:380px){.employee-welcome{flex-direction:column}.workplace-status{margin-left:0}.employee-metrics{grid-template-columns:1fr}}
