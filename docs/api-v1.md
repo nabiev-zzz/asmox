@@ -50,7 +50,7 @@ The manager does not allocate daily work areas to employees in other job roles.
 
 **Many employees can be assigned to the same work area on the same day.** For example, 3–4 employees can all be assigned to Mangal, Bar or Salat. There is no numbered slot or one-person limit for a work area. The database enforces one daily assignment per employee in a roster, but does not limit how many employees share a station.
 
-The manager can prepare a roster as a draft, publish it for staff to see, change allocations while the roster remains open, and close it when the day is finalized. Only an active owner/manager can create, publish, edit or close rosters and assignments. Employees cannot choose or change their own daily work area. Any number of waiters or runners may share one work area. Every create/update/delete is recorded in append-only history with manager identity and old/new values.
+The manager can prepare a roster as a draft, publish it for staff to see, change allocations and employee day statuses while the roster remains open, and close it when the day is finalized. Only an active owner/manager can create, publish, edit or close rosters and assignments. Employees cannot choose or change their own daily work area. Any number of waiters or runners may share one work area. Every create/update/delete is recorded in append-only history with manager identity and old/new values.
 
 ### Daily rest days and availability
 
@@ -60,7 +60,9 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}` — owner/manager creates or updates the roster and complete assignment list transactionally. Server validates each employee, active job profile, work area and tenant membership.
 - `POST /api/v1/manager/daily-rosters/{work_date}/publish` — publishes the roster.
 - `POST /api/v1/manager/daily-rosters/{work_date}/close` — closes the finalized roster.
-- `GET /api/v1/me/daily-assignment` — employee sees only their own assignment for the restaurant-local date.
+- `GET /api/v1/me/daily-assignment` — employee sees only their own runner/waiter assignment for the restaurant-local date.
+- `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — owner/manager sets that employee's date status to `active` or `off`.
+- `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
 Database foundation: migrations `005_employee_position_profiles.sql` through `009_daily_employee_status_immutable.sql`. HTTP handlers and manager/employee screens are not implemented yet.
 
