@@ -31,7 +31,7 @@ Login and session issuance are intentionally not specified until the account rec
 The provisional attendance flow is guard-operated scanning on a restaurant-owned/shared device. The employee presents their personal QR and enters their PIN themselves on that device. The UI must show the intended action (clock-in or clock-out) and ask the employee to confirm before submission. The server, not the client, determines the action from the employee's current session state.
 
 - `POST /api/v1/attendance/scan/resolve` — guard-authorized scanner submits `qr_token`; returns a short-lived, opaque scan challenge and the intended action. It must not return private employee data beyond the minimum display name needed for identity confirmation.
-- `POST /api/v1/attendance/scan/confirm` — submits the challenge and employee-entered `pin`; consumes the challenge once, verifies identity and records the server-timestamped event atomically.
+- `POST /api/v1/attendance/scan/confirm` — submits the challenge and employee-entered `pin`; the trusted API verifies the PIN using Argon2id before calling the database's `confirm_attendance_scan` function. That function consumes the challenge once and records the server-timestamped session/event atomically. The raw PIN is never sent to PostgreSQL or logged.
 - `POST /api/v1/employees/{employee_id}/credentials/qr/rotate` — owner/authorized manager revokes the old QR credential and issues a new random token. Show the raw token only once.
 - `POST /api/v1/employees/{employee_id}/credentials/pin/reset` — authorized reset flow; employee sets the new PIN privately. Staff must not be able to read the PIN.
 
@@ -104,6 +104,11 @@ Initial error codes:
 - `RESOURCE_NOT_FOUND`
 - `VALIDATION_ERROR`
 - `RATE_LIMITED`
+- `SCANNER_NOT_AUTHORIZED`
+- `SCAN_CHALLENGE_INVALID`
+- `SCAN_CHALLENGE_USED`
+- `SCAN_CHALLENGE_EXPIRED`
+- `ATTENDANCE_STATE_CHANGED`
 
 ## Decisions still required before production
 
