@@ -68,7 +68,7 @@ export default function HomePage() {
   const [myAssignment, setMyAssignment] = useState<AnyRecord>({});
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "register" | "invite">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "invite" | "employee-invite">("login");
   const [registerRole, setRegisterRole] = useState<"manager" | "employee">("employee");
   const [loginRole, setLoginRole] = useState<"manager" | "employee">("manager");
   const [publicRestaurants, setPublicRestaurants] = useState<{ restaurant_id: string; name: string; region?: string; district?: string; address?: string; category?: string; is_claimed?: boolean }[]>([]);
@@ -82,6 +82,8 @@ export default function HomePage() {
   const [roleInviteForm, setRoleInviteForm] = useState({ phone: "", role: "manager" });
   const [newRoleInvitation, setNewRoleInvitation] = useState<AnyRecord | null>(null);
   const [roleInviteToken, setRoleInviteToken] = useState("");
+  const [employeeInviteToken, setEmployeeInviteToken] = useState("");
+  const [employeeInvitePassword, setEmployeeInvitePassword] = useState("");
   const [roleInviteAcceptance, setRoleInviteAcceptance] = useState({ full_name: "", password: "" });
   const [newArea, setNewArea] = useState({ code: "", name: "" });
   const [guardQr, setGuardQr] = useState<AnyRecord | null>(null);
@@ -286,6 +288,29 @@ export default function HomePage() {
     finally { setBusy(false); }
   }
 
+  async function acceptEmployeeInvitation(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      await api("auth/accept-employee-invitation", {
+        method: "POST",
+        body: JSON.stringify({ token: employeeInviteToken, password: employeeInvitePassword })
+      });
+      await loadIdentity();
+      setAuthMode("login");
+      setLoginRole("employee");
+      setNotice("Ishchi akkauntingiz faollashtirildi. Endi Ishchi sifatida tizimga kiring.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Ishchi taklifnomasini faollashtirib bo‘lmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function copyEmployeeInvitationLink(token: string) {
+    const url = `${window.location.origin}/#employee-invite=${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice("Xodim taklifnomasi havolasi nusxalandi.");
+    } catch { setNotice(url); }
+  }
+
   async function copyRoleInvitationLink(token: string) {
     const url = `${window.location.origin}/#role-invite=${token}`;
     try {
@@ -301,11 +326,18 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    const match = window.location.hash.match(/^#role-invite=([a-f0-9]{64})$/i);
-    if (!match) return;
-    setRoleInviteToken(match[1]);
-    setAuthMode("invite");
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    const hash = window.location.hash;
+    const employeeMatch = hash.match(/^#employee-invite=([a-f0-9]{64})$/i);
+    const roleMatch = hash.match(/^#role-invite=([a-f0-9]{64})$/i);
+    if (employeeMatch) {
+      setEmployeeInviteToken(employeeMatch[1]);
+      setAuthMode("employee-invite");
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } else if (roleMatch) {
+      setRoleInviteToken(roleMatch[1]);
+      setAuthMode("invite");
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
   }, []);
 
   useEffect(() => {
@@ -568,6 +600,14 @@ export default function HomePage() {
               {notice && <div className="alert success">{notice}</div>}
               <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : (loginRole === "manager" ? "Manager sifatida kirish" : "Ishchi sifatida kirish")} <span>→</span></button>
             </form>
+          ) : authMode === "employee-invite" ? (
+            <form onSubmit={acceptEmployeeInvitation}>
+              <h2>Ishchi taklifnomasini qabul qilish</h2>
+              <p className="muted">Manager sizni restoran xodimi sifatida qo‘shdi. Taklifnomani faollashtirish uchun shaxsiy parolingizni yarating.</p>
+              <label>Yangi parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={employeeInvitePassword} onChange={e => setEmployeeInvitePassword(e.target.value)} minLength={12} maxLength={128} required /></label>
+              {error && <div className="alert error">{error}</div>}
+              <button className="primary full" disabled={busy}>{busy ? "Faollashtirilmoqda…" : "Ishchi akkauntini faollashtirish"} <span>→</span></button>
+            </form>
           ) : authMode === "invite" ? (
             <form onSubmit={acceptRoleInvitation}>
               <h2>Taklifnomani qabul qilish</h2>
@@ -662,7 +702,7 @@ export default function HomePage() {
 
           {isManager && section === "roster" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">KUNLIK TASHKILOT</span><h3>Xodimlar va ish joylari</h3></div><div className="roster-toolbar"><span className="soft-pill">{statusLabel(roster.roster?.status || "not_created")}</span><button className="primary compact" disabled={busy} onClick={saveRoster}>Smenani saqlash</button>{roster.roster?.status==="draft"&&<button className="secondary compact" disabled={busy} onClick={()=>changeRosterState("publish")}>E’lon qilish</button>}{roster.roster?.status==="published"&&<button className="danger-button compact" disabled={busy} onClick={()=>changeRosterState("close")}>Smenani yopish</button>}</div></div><div className="roster-list">{rosterEmployees.map((person:AnyRecord)=>{const eligible=(person.job_profiles||[]).find((p:AnyRecord)=>p.position_code==="runner"||p.position_code==="waiter");const draft=assignmentDraft[person.employee_id]||{};return <div className="roster-row" key={person.employee_id}><div className="person-avatar">{person.full_name?.slice(0,1)}</div><div className="person-info"><b>{person.full_name}</b><small>{person.employee_code} · {(person.job_profiles||[]).map((p:AnyRecord)=>p.position_name).join(", ") || "Lavozim belgilanmagan"}</small></div><span className={person.day_status==="off"?"state-tag off":"state-tag active"}>{statusLabel(person.day_status)}</span>{person.day_status!=="off"&&eligible?<select className="assignment-select" value={draft.work_area_id||""} onChange={e=>setAssignmentDraft({...assignmentDraft,[person.employee_id]:{position_profile_id:eligible.profile_id,position_code:eligible.position_code,work_area_id:e.target.value,note:draft.note||""}})}><option value="">Ish joyini tanlang</option>{(roster.work_areas||[]).map((area:AnyRecord)=><option key={area.id} value={area.id}>{area.name}</option>)}</select>:<span className="assignment-name">{person.day_status==="off"?"Dam olish kuni":person.assignment?.work_area_name||"Ish joyi belgilanmaydi"}</span>}<button className="small-button" disabled={busy} onClick={()=>setDayStatus(person.employee_id,person.day_status==="off"?"active":"off")}>{person.day_status==="off"?"Faol qilish":"Dam berish"}</button></div>})}{rosterEmployees.length===0&&<Empty text="Tanlangan kunda xodimlar ro‘yxati bo‘sh."/>}</div><div className="panel-note">Faqat Runner va Ofitsiant xodimlariga ish joyi biriktiriladi. Bir ish joyida bir nechta xodim ishlashi mumkin. OFF xodimga smena biriktirilmaydi. Boshqa lavozimlar uchun ish joyi taqsimoti qo‘llanmaydi.</div></section>}
 
-          {isManager && section === "employees" && <div className="content-grid employee-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">JAMOANI KENGAYTIRISH</span><h3>Yangi xodim</h3></div></div><form className="stack-form" onSubmit={createEmployee}><label>Xodim kodi<input value={employeeForm.employee_code} onChange={e=>setEmployeeForm({...employeeForm,employee_code:e.target.value})} placeholder="EMP-001" required /></label><label>To‘liq ism<input value={employeeForm.full_name} onChange={e=>setEmployeeForm({...employeeForm,full_name:e.target.value})} placeholder="Ism Familiya" required /></label><label>Telefon<input value={employeeForm.phone} onChange={e=>setEmployeeForm({...employeeForm,phone:e.target.value})} placeholder="+998901234567" required /></label><button className="primary" disabled={busy}>Taklifnoma yaratish <span>→</span></button></form>{newInvitation&&<div className="invitation-result"><b>Taklifnoma tayyor</b><span>{newInvitation.employee?.full_name} · {newInvitation.employee?.employee_code}</span><small>Bir martalik maxfiy token. Xodimga xavfsiz kanal orqali yuboring.</small><code>{newInvitation.invitation?.token}</code></div>}</section><section className="panel"><div className="panel-head"><div><span className="eyebrow">TAKLIFNOMALAR</span><h3>Xodimlar holati</h3></div><span className="soft-pill">{invitations.length} ta</span></div><div className="simple-list">{invitations.map((inv:AnyRecord)=><div className="simple-row" key={inv.invitation_id}><div className="person-avatar">{inv.full_name?.slice(0,1)}</div><div className="person-info"><b>{inv.full_name}</b><small>{inv.employee_code} · {inv.phone}</small></div><span className={`state-tag ${inv.status==="accepted"?"active":"off"}`}>{statusLabel(inv.status)}</span></div>)}{invitations.length===0&&<Empty text="Hozircha taklifnomalar yo‘q."/>}</div></section></div>}
+          {isManager && section === "employees" && <div className="content-grid employee-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">JAMOANI KENGAYTIRISH</span><h3>Yangi xodim</h3></div></div><form className="stack-form" onSubmit={createEmployee}><label>Xodim kodi<input value={employeeForm.employee_code} onChange={e=>setEmployeeForm({...employeeForm,employee_code:e.target.value})} placeholder="EMP-001" required /></label><label>To‘liq ism<input value={employeeForm.full_name} onChange={e=>setEmployeeForm({...employeeForm,full_name:e.target.value})} placeholder="Ism Familiya" required /></label><label>Telefon<input value={employeeForm.phone} onChange={e=>setEmployeeForm({...employeeForm,phone:e.target.value})} placeholder="+998901234567" required /></label><button className="primary" disabled={busy}>Taklifnoma yaratish <span>→</span></button></form>{newInvitation&&<div className="invitation-result"><b>Taklifnoma tayyor</b><span>{newInvitation.employee?.full_name} · {newInvitation.employee?.employee_code}</span><small>Bir martalik maxfiy token. Xodimga xavfsiz kanal orqali yuboring.</small><code>{newInvitation.invitation?.token}</code><button type="button" className="secondary" onClick={()=>void copyEmployeeInvitationLink(newInvitation.invitation?.token || "")}>Ishchiga yuborish uchun havolani nusxalash</button></div>}</section><section className="panel"><div className="panel-head"><div><span className="eyebrow">TAKLIFNOMALAR</span><h3>Xodimlar holati</h3></div><span className="soft-pill">{invitations.length} ta</span></div><div className="simple-list">{invitations.map((inv:AnyRecord)=><div className="simple-row" key={inv.invitation_id}><div className="person-avatar">{inv.full_name?.slice(0,1)}</div><div className="person-info"><b>{inv.full_name}</b><small>{inv.employee_code} · {inv.phone}</small></div><span className={`state-tag ${inv.status==="accepted"?"active":"off"}`}>{statusLabel(inv.status)}</span></div>)}{invitations.length===0&&<Empty text="Hozircha taklifnomalar yo‘q."/>}</div></section></div>}
 
           {isManager && section === "approvals" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">LAVOZIM SO‘ROVLARI</span><h3>Tasdiqlash navbati</h3></div><span className="soft-pill">{approvals.length} ta kutilmoqda</span></div><div className="approval-list">{approvals.map((item:AnyRecord)=><div className="approval-row" key={item.profile_id}><div className="person-avatar">{item.full_name?.slice(0,1)}</div><div className="person-info"><b>{item.full_name}</b><small>{item.employee_code} · {item.phone}</small><span className="approval-role">{item.position_name}</span></div><div className="approval-actions"><button className="approve-button" disabled={busy} onClick={()=>decideApproval(item.profile_id,"approve")}>✓ Tasdiqlash</button><button className="reject-button" disabled={busy} onClick={()=>decideApproval(item.profile_id,"reject")}>Rad etish</button></div></div>)}{approvals.length>0&&<label className="reason-field">Rad etish sababi (kamida 3 belgi)<input value={rejectReason} onChange={e=>setRejectReason(e.target.value)} placeholder="Sababni kiriting…" /></label>}{approvals.length===0&&<Empty text="Tasdiqlash kutilayotgan so‘rovlar yo‘q."/>}</div></section>}
 
