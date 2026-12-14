@@ -846,7 +846,7 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
         token_hash, work_date, employee_id, status, note);
 }
 }
-void register_manager_routes() {
+void get_my_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback);\nvoid get_my_daily_assignment(const drogon::HttpRequestPtr &request, Callback &&callback);\n\nvoid register_manager_routes() {
     drogon::app().registerHandler("/api/v1/me/available-position-roles",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             list_available_job_positions(request, std::move(callback));
