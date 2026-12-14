@@ -1,3 +1,5 @@
+#include "asmox/auth_routes.h"
+
 #include <drogon/drogon.h>
 #include <drogon/orm/DbClient.h>
 
@@ -70,6 +72,8 @@ int main() {
         LOG_FATAL << "ASMOX startup configuration error: " << error.what();
         return 1;
     }
+
+    asmox::http::register_auth_routes();
 
     drogon::app()
         .addListener("0.0.0.0", 8080)
