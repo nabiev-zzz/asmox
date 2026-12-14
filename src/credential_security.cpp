@@ -55,15 +55,16 @@ std::string hash_pin(std::string_view pin) {
     constexpr std::uint32_t parallelism = 1;
     constexpr std::size_t salt_length = 16;
     constexpr std::size_t hash_length = 32;
-    constexpr std::size_t encoded_length =
-        ARGON2_ENCODED_LEN(hash_length, salt_length);
+    const std::size_t encoded_length = argon2_encodedlen(
+        time_cost, memory_cost_kib, parallelism,
+        salt_length, hash_length, Argon2_id);
 
     std::array<unsigned char, salt_length> salt{};
     if (RAND_bytes(salt.data(), static_cast<int>(salt.size())) != 1) {
         throw std::runtime_error("Cryptographic salt generation failed");
     }
 
-    std::array<char, encoded_length> encoded{};
+    std::string encoded(encoded_length, '\\0');
     const int result = argon2id_hash_encoded(
         time_cost, memory_cost_kib, parallelism,
         pin.data(), pin.size(),
@@ -73,7 +74,7 @@ std::string hash_pin(std::string_view pin) {
     if (result != ARGON2_OK) {
         throw std::runtime_error("Argon2id PIN hashing failed");
     }
-    return std::string(encoded.data());
+    return std::string(encoded.c_str());
 }
 
 bool verify_pin(std::string_view pin,
