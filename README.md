@@ -24,7 +24,7 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Repository status
 
-This repository contains the initial C++ backend scaffold and PostgreSQL schema. The initial database migration and smoke tests pass in GitHub Actions using PostgreSQL 16. Authentication, Argon2id PIN verification, QR scan HTTP endpoints, and payroll calculations remain to be implemented. Database migrations now include short-lived scan challenges and atomic QR clock-in/clock-out functions; PostgreSQL CI is being extended to exercise the complete database workflow.
+This repository contains the C++ backend scaffold, PostgreSQL schema, scan-challenge workflow, and tested QR token primitives. PostgreSQL 16 CI validates the schema, one-time challenge lifecycle, and atomic clock-in/clock-out database functions. The C++ domain test suite covers attendance state rules and secure QR token generation/SHA-256 hashing. Authentication, Argon2id PIN verification, QR scan HTTP endpoints, and payroll calculations remain to be implemented.
 
 ## Security principles
 
@@ -33,11 +33,12 @@ This repository contains the initial C++ backend scaffold and PostgreSQL schema.
 - Do not accept duplicate clock-ins or clock-outs without an active shift.
 - Keep original attendance events and record corrections as audited adjustments.
 - Scope every business query to the authenticated user's restaurant.
-- A QR code alone is not treated as proof of identity; additional verification will be required.
+- A QR code alone is not proof of identity; the employee must also verify with a privately entered PIN.
+- QR bearer tokens are generated with a cryptographically secure random source; only SHA-256 digests are stored.
 
 ## Local development
 
-Requirements: C++20 compiler, CMake 3.20+, Drogon, and PostgreSQL.
+Requirements: C++20 compiler, CMake 3.20+, Drogon, OpenSSL 3, and PostgreSQL.
 
 ```bash
 cmake -S . -B build
