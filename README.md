@@ -38,7 +38,7 @@ This repository contains the C++ backend scaffold, PostgreSQL schema, scan-chall
 
 ## Local development
 
-Requirements: C++20 compiler, CMake 3.20+, Drogon, OpenSSL 3, and PostgreSQL.
+Requirements: C++20 compiler, CMake 3.20+, Drogon, OpenSSL, Argon2, and PostgreSQL.
 
 ```bash
 cmake -S . -B build
