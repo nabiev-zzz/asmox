@@ -68,6 +68,8 @@ export default function HomePage() {
   const [loginPassword, setLoginPassword] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "owner" | "employee">("login");
   const [publicRestaurants, setPublicRestaurants] = useState<{ restaurant_id: string; name: string }[]>([]);
+  const [restaurantSearch, setRestaurantSearch] = useState("");
+  const [restaurantLoading, setRestaurantLoading] = useState(false);
   const [selfEmployeeForm, setSelfEmployeeForm] = useState({ full_name: "", phone: "", email: "", password: "", restaurant_id: "" });
   const [ownerForm, setOwnerForm] = useState({ full_name: "", restaurant_name: "", phone: "", email: "", password: "" });
   const [employeeForm, setEmployeeForm] = useState({ employee_code: "", full_name: "", phone: "" });
@@ -205,19 +207,36 @@ export default function HomePage() {
     } finally { setBusy(false); }
   }
 
-  async function openEmployeeSignup() {
+  function openEmployeeSignup() {
     setAuthMode("employee"); setError(""); setNotice("");
-    if (publicRestaurants.length > 0) return;
-    setBusy(true);
-    try {
-      const result = await api("restaurants");
-      const list = (result.restaurants || []) as { restaurant_id: string; name: string }[];
-      setPublicRestaurants(list);
-      if (list.length > 0) setSelfEmployeeForm(form => ({ ...form, restaurant_id: list[0].restaurant_id }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Restoranlar ro‘yxatini yuklab bo‘lmadi.");
-    } finally { setBusy(false); }
   }
+
+  useEffect(() => {
+    if (authMode !== "employee") return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setRestaurantLoading(true);
+      try {
+        const suffix = restaurantSearch.trim()
+          ? `?q=${encodeURIComponent(restaurantSearch.trim())}`
+          : "";
+        const result = await api(`restaurants${suffix}`);
+        if (!active) return;
+        const list = (result.restaurants || []) as { restaurant_id: string; name: string }[];
+        setPublicRestaurants(list);
+        setSelfEmployeeForm(form => ({
+          ...form,
+          restaurant_id: list.some(item => item.restaurant_id === form.restaurant_id)
+            ? form.restaurant_id : (list[0]?.restaurant_id || "")
+        }));
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Restoranlar ro‘yxatini yuklab bo‘lmadi.");
+      } finally {
+        if (active) setRestaurantLoading(false);
+      }
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [authMode, restaurantSearch]);
 
   async function handleEmployeeRegistration(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
@@ -411,7 +430,9 @@ export default function HomePage() {
               <h2>Ishchi sifatida qo‘shiling</h2>
               <p className="muted">Restoranni tanlang va shaxsiy kabinetingizni yarating.</p>
               <label>Ism va familiya<input autoComplete="name" value={selfEmployeeForm.full_name} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
+              <label>Restoranni qidiring<input value={restaurantSearch} onChange={e => setRestaurantSearch(e.target.value)} placeholder="Restoran nomini yozing…" autoComplete="off" /></label>
               <label>Restoran<select value={selfEmployeeForm.restaurant_id} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, restaurant_id: e.target.value })} required><option value="">Restoranni tanlang</option>{publicRestaurants.map(r => <option key={r.restaurant_id} value={r.restaurant_id}>{r.name}</option>)}</select></label>
+              <p className="muted small">{restaurantLoading ? "Qidirilmoqda…" : publicRestaurants.length ? `${publicRestaurants.length} ta natija topildi` : "Mos restoran topilmadi. Restoran nomini tekshiring."}</p>
               <label>Telefon<input autoComplete="tel" type="tel" value={selfEmployeeForm.phone} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
               <label>Email<input autoComplete="email" type="email" value={selfEmployeeForm.email} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, email: e.target.value })} placeholder="name@example.com" /></label>
               <label>Parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={selfEmployeeForm.password} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
