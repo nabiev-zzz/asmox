@@ -95,7 +95,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `020_attendance_respects_off_days.sql`. Manager employee creation and single-use invitation issuance, employee invitation acceptance/account activation, employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. SMS/OTP delivery, attendance history/review APIs and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `021_manager_attendance_decisions.sql`. Manager employee creation and single-use invitation issuance, employee invitation acceptance/account activation, employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. SMS/OTP delivery, attendance history/review APIs and manager/employee screens are not implemented yet.
 
 ## Attendance
 
@@ -109,8 +109,14 @@ Employee credential and scanner endpoints (implemented):
 - An employee marked `OFF` for the restaurant-local date cannot receive a scan challenge or clock in. The database enforces this on both challenge issuance and attendance-session creation; clock-out remains allowed for an already-open session.
 - QR credentials can be rotated; old QR credentials are revoked. A single active QR and PIN credential are allowed per employee.
 
+Manager attendance monitoring and completed-session decisions (implemented):
+- `GET /api/v1/manager/attendance?work_date=YYYY-MM-DD` — returns restaurant-local daily attendance sessions, employee identity, clock-in/out timestamps, elapsed seconds, immutable event timeline, and summary counts for present, currently working, awaiting approval, approved and rejected sessions. Results are scoped to the authenticated restaurant and owner/manager membership.
+- `PATCH /api/v1/manager/attendance/decision` — accepts `{ "session_id": "uuid", "decision": "approve" }` or `{ "session_id": "uuid", "decision": "reject", "note": "reason" }`. Rejection requires a reason of at least 3 characters. Only a completed `pending_approval` session can be decided, once.
+- Every decision is stored in append-only `attendance_session_decisions` with the manager, timestamp, decision and pre-decision session snapshot. The original attendance events are never edited.
+- A rejected session is not treated as approved work time. Payroll calculation/finalization is a separate future workflow.
+
 Not yet implemented:
-- Manager attendance history, exception reviews and correction approvals.
+- Manager attendance exception review queue and employee correction requests.
 - `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view within the active restaurant.
 - `POST /api/v1/attendance/{session_id}/reviews` — reports an exception; guard cannot change timestamps or pay rates.
 - `POST /api/v1/attendance/{session_id}/adjustments` — requests a correction with a reason.
