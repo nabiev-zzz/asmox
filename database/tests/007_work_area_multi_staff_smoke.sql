@@ -56,13 +56,10 @@ BEGIN
             'GRILL-' || i, 'Grill Worker ' || i
         ) RETURNING id INTO v_employee_id;
 
-        INSERT INTO employee_position_profiles(
-            restaurant_id, employee_id, position_code, status,
-            approved_by, approved_at
-        ) VALUES (
-            v_restaurant_id, v_employee_id, 'runner', 'active',
-            v_manager_membership_id, clock_timestamp()
-        ) RETURNING id INTO v_profile_id;
+        INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code)
+    VALUES (v_restaurant_id, v_employee_id, 'runner') RETURNING id INTO v_profile_id;
+    UPDATE employee_position_profiles SET status = 'active', approved_by = v_manager_membership_id,
+        approved_at = clock_timestamp() WHERE id = v_profile_id;
 
         INSERT INTO daily_position_assignments(
             restaurant_id, roster_id, employee_id, position_profile_id,
