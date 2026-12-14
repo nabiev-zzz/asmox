@@ -7,6 +7,7 @@ ASMOX migrations applied and be disposable.
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import os
 import subprocess
 import sys
@@ -17,9 +18,11 @@ import urllib.request
 BASE = "http://127.0.0.1:8080"
 APPROVED_CLOCK_IN = (datetime.now(timezone.utc) - timedelta(hours=5)).replace(microsecond=0)
 REJECTED_CLOCK_OUT = (datetime.now(timezone.utc) - timedelta(minutes=45)).replace(microsecond=0)
+TASHKENT_TODAY = datetime.now(ZoneInfo("Asia/Tashkent")).date().isoformat()
 MANAGER_TOKEN = "a" * 64
 EMPLOYEE_TOKEN = "b" * 64
 OTHER_MANAGER_TOKEN = "c" * 64
+GUARD_TOKEN = "d" * 64
 
 RESTAURANT = "10000000-0000-4000-8000-000000000001"
 OTHER_RESTAURANT = "10000000-0000-4000-8000-000000000002"
@@ -27,10 +30,12 @@ MANAGER_USER = "20000000-0000-4000-8000-000000000001"
 EMPLOYEE_USER = "20000000-0000-4000-8000-000000000002"
 OTHER_EMPLOYEE_USER = "20000000-0000-4000-8000-000000000003"
 OTHER_MANAGER_USER = "20000000-0000-4000-8000-000000000004"
+GUARD_USER = "20000000-0000-4000-8000-000000000005"
 MANAGER_MEMBER = "30000000-0000-4000-8000-000000000001"
 EMPLOYEE_MEMBER = "30000000-0000-4000-8000-000000000002"
 OTHER_EMPLOYEE_MEMBER = "30000000-0000-4000-8000-000000000003"
 OTHER_MANAGER_MEMBER = "30000000-0000-4000-8000-000000000004"
+GUARD_MEMBER = "30000000-0000-4000-8000-000000000005"
 EMPLOYEE_ID = "40000000-0000-4000-8000-000000000001"
 OTHER_EMPLOYEE_ID = "40000000-0000-4000-8000-000000000002"
 APPROVE_SESSION = "50000000-0000-4000-8000-000000000001"
@@ -52,6 +57,7 @@ def seed_database():
     manager_hash = hashlib.sha256(MANAGER_TOKEN.encode()).hexdigest()
     employee_hash = hashlib.sha256(EMPLOYEE_TOKEN.encode()).hexdigest()
     other_manager_hash = hashlib.sha256(OTHER_MANAGER_TOKEN.encode()).hexdigest()
+    guard_hash = hashlib.sha256(GUARD_TOKEN.encode()).hexdigest()
     sql = f"""
 BEGIN;
 INSERT INTO restaurants(id,name) VALUES
@@ -61,12 +67,14 @@ INSERT INTO users(id,email,display_name) VALUES
  ('{MANAGER_USER}','e2e-manager@asmox.test','E2E Manager'),
  ('{EMPLOYEE_USER}','e2e-employee@asmox.test','E2E Employee'),
  ('{OTHER_EMPLOYEE_USER}','e2e-other-employee@asmox.test','E2E Other Employee'),
- ('{OTHER_MANAGER_USER}','e2e-other-manager@asmox.test','E2E Other Manager');
+ ('{OTHER_MANAGER_USER}','e2e-other-manager@asmox.test','E2E Other Manager'),
+ ('{GUARD_USER}','e2e-guard@asmox.test','E2E Guard');
 INSERT INTO restaurant_memberships(id,restaurant_id,user_id,role) VALUES
  ('{MANAGER_MEMBER}','{RESTAURANT}','{MANAGER_USER}','manager'),
  ('{EMPLOYEE_MEMBER}','{RESTAURANT}','{EMPLOYEE_USER}','employee'),
  ('{OTHER_EMPLOYEE_MEMBER}','{RESTAURANT}','{OTHER_EMPLOYEE_USER}','employee'),
- ('{OTHER_MANAGER_MEMBER}','{OTHER_RESTAURANT}','{OTHER_MANAGER_USER}','manager');
+ ('{OTHER_MANAGER_MEMBER}','{OTHER_RESTAURANT}','{OTHER_MANAGER_USER}','manager'),
+ ('{GUARD_MEMBER}','{RESTAURANT}','{GUARD_USER}','guard');
 INSERT INTO employees(id,restaurant_id,membership_id,employee_code,full_name) VALUES
  ('{EMPLOYEE_ID}','{RESTAURANT}','{EMPLOYEE_MEMBER}','E2E-001','E2E Employee'),
  ('{OTHER_EMPLOYEE_ID}','{RESTAURANT}','{OTHER_EMPLOYEE_MEMBER}','E2E-002','E2E Other Employee');
@@ -74,7 +82,8 @@ INSERT INTO auth_sessions(user_id,restaurant_id,membership_id,token_hash,expires
 VALUES
  ('{MANAGER_USER}','{RESTAURANT}','{MANAGER_MEMBER}','{manager_hash}',now()+interval '1 day'),
  ('{EMPLOYEE_USER}','{RESTAURANT}','{EMPLOYEE_MEMBER}','{employee_hash}',now()+interval '1 day'),
- ('{OTHER_MANAGER_USER}','{OTHER_RESTAURANT}','{OTHER_MANAGER_MEMBER}','{other_manager_hash}',now()+interval '1 day');
+ ('{OTHER_MANAGER_USER}','{OTHER_RESTAURANT}','{OTHER_MANAGER_MEMBER}','{other_manager_hash}',now()+interval '1 day'),
+ ('{GUARD_USER}','{RESTAURANT}','{GUARD_MEMBER}','{guard_hash}',now()+interval '1 day');
 INSERT INTO attendance_sessions(id,restaurant_id,employee_id,clock_in_at,clock_out_at,status,clock_in_method,clock_out_method)
 VALUES
  ('{APPROVE_SESSION}','{RESTAURANT}','{EMPLOYEE_ID}',clock_timestamp()-interval '8 hours',clock_timestamp()-interval '1 hour','pending_approval','qr','qr'),
@@ -145,7 +154,143 @@ def main():
                         break
             except Exception:
                 time.sleep(0.5)
+
         check(ready, "HTTP server starts and PostgreSQL readiness succeeds")
+
+        status, body = request(
+            "POST", "/api/v1/manager/employee-qr", MANAGER_TOKEN,
+            {"employee_id": EMPLOYEE_ID}
+        )
+        expect(status, 201, body, "Manager can issue an employee QR credential")
+        qr_token = body["qr_token"]
+        check(len(qr_token) == 64, "QR token is a 256-bit hex secret")
+
+        status, body = request(
+            "POST", "/api/v1/me/attendance-pin", EMPLOYEE_TOKEN,
+            {"pin": "482916"}
+        )
+        expect(status, 200, body, "Employee can securely set their attendance PIN")
+        check(body["pin"] == "never_returned", "API never returns the employee PIN")
+
+        status, body = request(
+            "POST", "/api/v1/manager/employee-qr", GUARD_TOKEN,
+            {"employee_id": EMPLOYEE_ID}
+        )
+        expect(status, 403, body, "Guard cannot issue or rotate employee QR credentials")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/resolve", EMPLOYEE_TOKEN,
+            {"qr_token": qr_token}
+        )
+        expect(status, 403, body, "Employee account cannot act as a shared QR scanner")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
+            {"qr_token": qr_token}
+        )
+        expect(status, 200, body, "Guard can resolve an employee QR scan")
+        check(body["intended_action"] == "clock_in", "First QR scan is identified as clock-in")
+        check(body["requires_pin"] is True, "QR scan requires a second identity check")
+        check(body["employee"]["id"] == EMPLOYEE_ID, "QR challenge resolves the expected employee")
+        challenge = body["challenge_token"]
+
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
+            {"challenge_token": challenge, "pin": "000000"}
+        )
+        expect(status, 401, body, "Incorrect employee PIN is rejected")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
+            {"challenge_token": challenge, "pin": "482916"}
+        )
+        expect(status, 200, body, "Correct PIN confirms employee clock-in")
+        check(body["action"] == "clock_in" and body["status"] == "KELDI",
+              "Clock-in is recorded with the correct state")
+        qr_session_id = body["attendance_session_id"]
+
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
+            {"challenge_token": challenge, "pin": "482916"}
+        )
+        expect(status, 409, body, "A QR challenge cannot be reused")
+
+        status, body = request("GET", "/api/v1/attendance/my", EMPLOYEE_TOKEN)
+        expect(status, 200, body, "Employee can read their own attendance")
+        check(any(x["session_id"] == qr_session_id for x in body["attendance"]),
+              "Employee attendance history includes the new session")
+
+        status, body = request(
+            "GET", "/api/v1/manager/attendance?work_date=" + TASHKENT_TODAY,
+            MANAGER_TOKEN
+        )
+        expect(status, 200, body, "Manager can view restaurant-local daily attendance")
+        manager_row = next(x for x in body["sessions"] if x["session_id"] == qr_session_id)
+        check(manager_row["status"] == "open", "Manager report shows the active open shift")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
+            {"qr_token": qr_token}
+        )
+        expect(status, 200, body, "Guard can resolve the employee's second QR scan")
+        check(body["intended_action"] == "clock_out", "Second QR scan is identified as clock-out")
+        clock_out_challenge = body["challenge_token"]
+
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
+            {"challenge_token": clock_out_challenge, "pin": "482916"}
+        )
+        expect(status, 200, body, "Correct PIN confirms employee clock-out")
+        check(body["action"] == "clock_out" and body["status"] == "KETDI",
+              "Clock-out moves the session to pending approval")
+        check(body["attendance_session_id"] == qr_session_id,
+              "Clock-out closes the original active attendance session")
+
+        status, body = request(
+            "GET", "/api/v1/manager/attendance?work_date=" + TASHKENT_TODAY,
+            MANAGER_TOKEN
+        )
+        expect(status, 200, body, "Manager can review completed daily attendance")
+        manager_row = next(x for x in body["sessions"] if x["session_id"] == qr_session_id)
+        check(manager_row["status"] == "pending_approval",
+              "Completed QR shift awaits manager approval")
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance/decision", EMPLOYEE_TOKEN,
+            {"session_id": qr_session_id, "decision": "approve"}
+        )
+        expect(status, 409, body, "Employee cannot approve their own attendance")
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance/decision", OTHER_MANAGER_TOKEN,
+            {"session_id": qr_session_id, "decision": "approve"}
+        )
+        expect(status, 409, body, "Another restaurant manager cannot approve this shift")
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance/decision", MANAGER_TOKEN,
+            {"session_id": qr_session_id, "decision": "approve",
+             "note": "Verified against the shift register"}
+        )
+        expect(status, 200, body, "Manager can approve completed QR attendance")
+        check(body["status"] == "approved", "Manager approval finalizes attendance status")
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance/decision", MANAGER_TOKEN,
+            {"session_id": qr_session_id, "decision": "approve"}
+        )
+        expect(status, 409, body, "Attendance session cannot be approved twice")
+
+        status, body = request(
+            "GET", "/api/v1/manager/attendance?work_date=" + TASHKENT_TODAY,
+            MANAGER_TOKEN
+        )
+        expect(status, 200, body, "Manager daily report remains available after approval")
+        check(body["summary"]["approved"] >= 1,
+              "Manager daily summary counts the approved attendance session")
+        check(any(x["session_id"] == qr_session_id and x["status"] == "approved"
+                  for x in body["sessions"]),
+              "Manager report reflects the final approved status")
 
         status, body = request("GET", "/api/v1/manager/attendance-adjustments")
         expect(status, 401, body, "Missing bearer token is rejected")
