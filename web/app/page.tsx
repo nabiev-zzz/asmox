@@ -61,6 +61,8 @@ export default function HomePage() {
   const [roster, setRoster] = useState<AnyRecord>({ roster: {}, employees: [], work_areas: [] });
   const [assignmentDraft, setAssignmentDraft] = useState<Record<string, AnyRecord>>({});
   const [invitations, setInvitations] = useState<AnyRecord[]>([]);
+  const [employees, setEmployees] = useState<AnyRecord[]>([]);
+  const [employmentAction, setEmploymentAction] = useState<AnyRecord | null>(null);
   const [approvals, setApprovals] = useState<AnyRecord[]>([]);
   const [areas, setAreas] = useState<AnyRecord[]>([]);
   const [myAttendance, setMyAttendance] = useState<AnyRecord[]>([]);
@@ -124,13 +126,14 @@ export default function HomePage() {
       const roleTeamRequest = activeRole === "owner"
         ? api("owner/role-invitations")
         : Promise.resolve({ members: [], invitations: [] });
-      const [a, r, i, p, w, rt] = await Promise.allSettled([
+      const [a, r, i, p, w, rt, em] = await Promise.allSettled([
         api(`manager/attendance?work_date=${date}`),
         api(`manager/daily-roster?work_date=${date}`),
         api("manager/employee-invitations"),
         api("manager/position-approvals"),
         api("manager/work-areas"),
-        roleTeamRequest
+        roleTeamRequest,
+        api("manager/employees")
       ]);
       if (a.status === "fulfilled") setAttendance(a.value);
       if (r.status === "fulfilled") {
@@ -150,6 +153,7 @@ export default function HomePage() {
         setAssignmentDraft(draft);
       }
       if (i.status === "fulfilled") setInvitations(i.value.invitations || []);
+      if (em.status === "fulfilled") setEmployees(em.value.employees || []);
       if (p.status === "fulfilled") setApprovals(p.value.pending_profiles || []);
       if (w.status === "fulfilled") setAreas(w.value.work_areas || []);
       if (rt.status === "fulfilled" && activeRole === "owner") {
@@ -421,6 +425,24 @@ export default function HomePage() {
       await loadWorkspace(role, workDate); setNotice("Xodim taklifnomasi yaratildi. Tokenni xavfsiz saqlang.");
     } catch (e) { setError(e instanceof Error ? e.message : "Xodim yaratilmadi."); }
     finally { setBusy(false); }
+  }
+
+  function beginEmploymentChange(employee: AnyRecord, status: "active" | "paused" | "terminated") {
+    setEmploymentAction({ employee_id: employee.employee_id, full_name: employee.full_name, status, reason: status === "active" ? "rehired" : status === "paused" ? "temporary_leave" : "dismissed", note: "" });
+    setError("");
+  }
+
+  async function saveEmploymentChange() {
+    if (!employmentAction) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("manager/employees/status", { method: "PATCH", body: JSON.stringify({ employee_id: employmentAction.employee_id, status: employmentAction.status, reason: employmentAction.reason, note: employmentAction.note || "" }) });
+      setEmploymentAction(null);
+      await loadWorkspace(role, workDate);
+      setNotice("Xodimning mehnat holati saqlandi.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Xodim holatini o‘zgartirib bo‘lmadi.");
+    } finally { setBusy(false); }
   }
 
   async function decideApproval(profileId: string, decision: "approve" | "reject") {
