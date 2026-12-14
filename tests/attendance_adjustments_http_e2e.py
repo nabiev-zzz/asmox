@@ -14,9 +14,9 @@ import urllib.error
 import urllib.request
 
 BASE = "http://127.0.0.1:8080"
-MANAGER_TOKEN = "e2e-manager-token-" + "m" * 48
-EMPLOYEE_TOKEN = "e2e-employee-token-" + "e" * 48
-OTHER_MANAGER_TOKEN = "e2e-other-manager-token-" + "o" * 48
+MANAGER_TOKEN = "a" * 64
+EMPLOYEE_TOKEN = "b" * 64
+OTHER_MANAGER_TOKEN = "c" * 64
 
 RESTAURANT = "10000000-0000-4000-8000-000000000001"
 OTHER_RESTAURANT = "10000000-0000-4000-8000-000000000002"
