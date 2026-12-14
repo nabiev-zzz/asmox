@@ -220,6 +220,24 @@ def main():
             f"'{direct_challenge_hash}'::char(64))"
         )
         check(bool(direct_challenge_id), "Database accepts guard QR scan challenge")
+        api_query_count = query_scalar(
+            f"WITH actor AS MATERIALIZED ("
+            f"SELECT s.restaurant_id, rm.id AS membership_id, s.token_hash "
+            f"FROM auth_sessions s JOIN users u ON u.id=s.user_id "
+            f"JOIN restaurant_memberships rm ON rm.id=s.membership_id "
+            f"AND rm.restaurant_id=s.restaurant_id "
+            f"JOIN restaurants r ON r.id=s.restaurant_id "
+            f"WHERE s.token_hash='{guard_hash}' AND s.revoked_at IS NULL "
+            f"AND s.expires_at > clock_timestamp() AND u.is_active=true "
+            f"AND rm.is_active=true AND r.is_active=true AND rm.role='guard'), "
+            f"issued AS MATERIALIZED (SELECT x.* FROM actor a CROSS JOIN LATERAL "
+            f"issue_attendance_scan_challenge(a.restaurant_id,a.membership_id,"
+            f"'{qr_hash}'::char(64),a.token_hash,'{'f' * 64}'::char(64)) x) "
+            f"SELECT count(*) FROM issued i JOIN attendance_scan_challenges c "
+            f"ON c.id=i.challenge_id JOIN employees e "
+            f"ON e.restaurant_id=c.restaurant_id AND e.id=c.employee_id"
+        )
+        check(api_query_count == "1", "Exact QR resolve SQL returns the employee row")
 
         status, body = request(
             "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
