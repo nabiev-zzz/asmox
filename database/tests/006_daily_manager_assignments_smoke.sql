@@ -48,9 +48,9 @@ BEGIN
     ) RETURNING id INTO v_profile_id;
 
     INSERT INTO restaurant_work_areas(
-        restaurant_id, code, display_name, created_by
+        restaurant_id, code, display_name, created_by, updated_by
     ) VALUES (
-        v_restaurant_id, 'hall-1', '1-zal', v_manager_membership_id
+        v_restaurant_id, 'hall-1', '1-zal', v_manager_membership_id, v_manager_membership_id
     ) RETURNING id INTO v_area_id;
 
     INSERT INTO daily_rosters(
