@@ -16,9 +16,9 @@ Status: authentication, employee onboarding, job-profile approval, work-area and
 - `GET /health` — process liveness.
 - `GET /ready` — verifies PostgreSQL connectivity.
 
-## Authentication and employee registration
+## Authentication and account registration
 
-Public self-registration is disabled. An active owner/manager creates an employee record and issues a one-time invitation. The employee activates their account through that invitation, sets a password, and is linked to the restaurant's employee membership. Invitation tokens are random 256-bit secrets; only SHA-256 digests are stored. Tokens expire after 7 days, are single-use, and are returned only once to the manager. The current API returns the token for secure manual sharing; SMS delivery and phone OTP verification are not yet integrated. The invitation token is a bearer credential and must be shared privately.
+Restaurant owner self-registration is enabled. The public endpoint always creates the `owner` role server-side; the client cannot choose a role. An active owner/manager can also create an employee record and issue a one-time invitation. The employee activates their account through that invitation, sets a password, and is linked to the restaurant's employee membership. Invitation tokens are random 256-bit secrets; only SHA-256 digests are stored. Tokens expire after 7 days, are single-use, and are returned only once to the manager. The current API returns the token for secure manual sharing; SMS delivery and phone OTP verification are not yet integrated. The invitation token is a bearer credential and must be shared privately.
 
 Manager employee onboarding endpoints (implemented):
 - `POST /api/v1/manager/employees` — accepts `{ "employee_code": "EMP-001", "full_name": "Ali Valiyev", "phone": "+998901234567" }`; creates an active employee record and one-time invitation. Returns employee data, invitation ID, raw invitation token and expiry. Only active owner/manager sessions can create employees.
@@ -29,6 +29,10 @@ Manager employee onboarding endpoints (implemented):
 - After activation, the employee submits their role through `POST /api/v1/me/position-profiles`; the role remains pending until manager approval. The employee does not choose their work area.
 
 Account credentials use Argon2id password hashing and opaque server-side sessions. Phone OTP, SMS delivery, password recovery and account transfer for an already registered phone remain future work.
+
+Owner registration endpoint (implemented):
+- `POST /api/v1/auth/register-owner` — accepts `{ "full_name": "...", "restaurant_name": "...", "phone": "...", "email": "...", "password": "..." }`. At least one of phone or email is required; password must be 12–128 characters. A single PostgreSQL statement atomically creates the user, restaurant, `owner` membership and initial session. The role is hard-coded server-side and is never accepted from the request. Duplicate phone/email values are rejected by database uniqueness constraints.
+- The current first-release flow does not yet send phone OTP or email verification. Contact ownership verification and business/restaurant verification must be added before treating these accounts as fully verified in production.
 
 - `POST /api/v1/auth/login` — accepts `{ "identifier": "email-or-phone", "password": "..." }`, verifies Argon2id password and creates an opaque 256-bit bearer token; only its SHA-256 digest is stored. Default session lifetime is 24 hours; configure `ASMOX_SESSION_TTL_SECONDS` between 300 and 2592000 seconds. The response includes the active restaurant memberships so the client can present a restaurant selector.
 - `POST /api/v1/auth/select-restaurant` — accepts `{ "restaurant_id": "uuid" }` and binds the session to an active membership belonging to the user.
