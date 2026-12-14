@@ -1,6 +1,7 @@
 #include "asmox/auth_routes.h"
 #include "asmox/attendance_routes.h"
 #include "asmox/guard_report_routes.h"
+#include "asmox/guard_qr_routes.h"
 #include "asmox/manager_routes.h"
 #include "asmox/owner_routes.h"
 
@@ -147,6 +148,7 @@ int main() {
     asmox::http::register_owner_routes();
     asmox::http::register_attendance_routes();
     asmox::http::register_guard_report_routes();
+    asmox::http::register_guard_qr_routes();
 
     drogon::app()
         .addListener("0.0.0.0", port)
