@@ -99,19 +99,19 @@ BEGIN
         RAISE EXCEPTION 'Assignment history was not recorded';
     END IF;
 
-    -- Same numbered position in the same area cannot be allocated twice.
-    BEGIN
-        INSERT INTO daily_position_assignments(
-            restaurant_id, roster_id, employee_id, position_profile_id,
-            position_code, work_area_id, position_number, assigned_by
-        ) VALUES (
-            v_restaurant_id, v_roster_id, v_employee2_id, v_profile2_id,
-            'waiter', v_area_id, 1, v_manager_membership_id
-        );
-        RAISE EXCEPTION 'Duplicate position slot was accepted';
-    EXCEPTION WHEN unique_violation THEN
-        NULL;
-    END;
+    -- Two employees may share the same work area on the same date.
+    INSERT INTO daily_position_assignments(
+        restaurant_id, roster_id, employee_id, position_profile_id,
+        position_code, work_area_id, assigned_by
+    ) VALUES (
+        v_restaurant_id, v_roster_id, v_employee2_id, v_profile2_id,
+        'waiter', v_area_id, v_manager_membership_id
+    );
+
+    IF (SELECT count(*) FROM daily_position_assignments
+        WHERE roster_id = v_roster_id AND work_area_id = v_area_id) <> 2 THEN
+        RAISE EXCEPTION 'Multiple employees must be allowed in one work area';
+    END IF;
 
     -- An employee cannot assign themselves a daily position.
     BEGIN
@@ -134,7 +134,7 @@ BEGIN
 
     -- Manager can still adjust a published roster; change is historized.
     UPDATE daily_position_assignments
-       SET position_number = 2,
+       SET assignment_note = 'Manager updated daily assignment',
            assigned_by = v_manager_membership_id,
            updated_at = clock_timestamp()
      WHERE id = v_assignment_id;
@@ -153,7 +153,7 @@ BEGIN
 
     BEGIN
         UPDATE daily_position_assignments
-           SET position_number = 3,
+           SET assignment_note = 'Should fail after roster close',
                assigned_by = v_manager_membership_id
          WHERE id = v_assignment_id;
         RAISE EXCEPTION 'Closed roster assignment was modified';
