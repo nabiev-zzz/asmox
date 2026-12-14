@@ -36,14 +36,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
 
-      - name: Apply initial schema
+      - name: Apply database migrations
         env:
           PGPASSWORD: asmox_test_password
         run: |
-          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1             -f database/migrations/001_initial_schema.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/001_initial_schema.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/002_scan_challenges.sql
 
-      - name: Run schema smoke tests
+      - name: Run database smoke tests
         env:
           PGPASSWORD: asmox_test_password
         run: |
-          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1             -f database/tests/001_schema_smoke.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/001_schema_smoke.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/002_scan_challenges_smoke.sql
