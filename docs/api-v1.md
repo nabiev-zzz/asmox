@@ -1,6 +1,6 @@
 # ASMOX API v1 — Attendance and Authentication Contract
 
-Status: design baseline. Authentication HTTP handlers and production deployment configuration are not implemented yet.
+Status: design baseline. The C++ core now validates bearer-token syntax and evaluates session lifecycle facts. Database-backed authentication middleware and HTTP handlers are not implemented yet.
 
 ## API rules
 
@@ -26,7 +26,7 @@ The initial account credential contract is an email address or phone number plus
 - `GET /api/v1/me` — returns the authenticated user and active membership; before selection it may return the user's available memberships.
 - `POST /api/v1/auth/logout` — revokes the current session immediately.
 
-Use `Authorization: Bearer <session_token>` for protected routes. Session tokens are opaque random values, not self-contained JWTs. This allows immediate revocation and avoids trusting client-held role claims. Store only the SHA-256 token digest in `auth_sessions`; compare the digest on each authenticated request. Enforce expiry, user active state, session revocation, and active membership on every request. Never log the bearer token or password.
+Use `Authorization: Bearer <session_token>` for protected routes. The backend rejects malformed bearer tokens before attempting a database lookup. Session-state evaluation must reject missing, revoked, expired, inactive-user, inactive-membership, and inactive-restaurant sessions. A session without a selected restaurant is valid only for endpoints that explicitly allow pre-selection; tenant-scoped operations must require an active membership. Session tokens are opaque random values, not self-contained JWTs. This allows immediate revocation and avoids trusting client-held role claims. Store only the SHA-256 token digest in `auth_sessions`; compare the digest on each authenticated request. Enforce expiry, user active state, session revocation, and active membership on every request. Never log the bearer token or password.
 
 Session lifetime, idle timeout, account recovery, phone OTP provider, and password reset policy remain production decisions. Do not enable public sign-up until verification and abuse controls are in place.
 
