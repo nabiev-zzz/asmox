@@ -327,6 +327,142 @@ void login(const drogon::HttpRequestPtr &request,
 }
 
 
+void list_public_restaurants(const drogon::HttpRequestPtr &,
+                            ResponseCallback &&callback) {
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT id::text, name FROM restaurants "
+        "WHERE is_active = true ORDER BY lower(name) LIMIT 200",
+        [callback = std::make_shared<ResponseCallback>(std::move(callback))](
+            const drogon::orm::Result &rows) {
+            Json::Value result;
+            result["restaurants"] = Json::arrayValue;
+            for (const auto &row : rows) {
+                Json::Value item;
+                item["restaurant_id"] = row["id"].as<std::string>();
+                item["name"] = row["name"].as<std::string>();
+                result["restaurants"].append(item);
+            }
+            (*callback)(json_response(result, drogon::k200OK));
+        },
+        [callback = std::make_shared<ResponseCallback>(std::move(callback))](
+            const std::exception_ptr &) {
+            send_error(*callback, drogon::k500InternalServerError,
+                       "RESTAURANT_LIST_UNAVAILABLE",
+                       "Restoranlar ro‘yxatini yuklab bo‘lmadi.");
+        });
+}
+
+void register_employee(const drogon::HttpRequestPtr &request,
+                       ResponseCallback &&callback) {
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+                   "A JSON request body is required.");
+        return;
+    }
+    const auto string_value = [&body](const char *key) -> std::string {
+        return body->isMember(key) && (*body)[key].isString()
+            ? (*body)[key].asString() : std::string{};
+    };
+    const std::string full_name = string_value("full_name");
+    std::string email = string_value("email");
+    std::string phone = string_value("phone");
+    const std::string password = string_value("password");
+    const std::string restaurant_id = string_value("restaurant_id");
+
+    if (full_name.size() < 2 || full_name.size() > 160 ||
+        (email.empty() && phone.empty()) ||
+        (!email.empty() && (email.size() > 254 || email.find('@') == std::string::npos)) ||
+        (!phone.empty() && (phone.size() < 7 || phone.size() > 20)) ||
+        password.size() < 12 || password.size() > 128 ||
+        restaurant_id.empty()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REGISTRATION",
+                   "Ism, telefon yoki email, restoran va kamida 12 belgili parolni kiriting.");
+        return;
+    }
+    std::string password_hash;
+    std::string ttl;
+    std::string raw_token;
+    try {
+        password_hash = security::hash_password(password);
+        ttl = session_ttl_seconds();
+        raw_token = security::generate_session_token();
+    } catch (...) {
+        send_error(callback, drogon::k500InternalServerError,
+                   "REGISTRATION_UNAVAILABLE",
+                   "Ro‘yxatdan o‘tish vaqtincha ishlamayapti.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(raw_token);
+    const std::string ip_address = request->peerAddr().toIp();
+    const std::string user_agent = request->getHeader("user-agent");
+    auto response_callback =
+        std::make_shared<ResponseCallback>(std::move(callback));
+
+    // Employees may join a selected active restaurant, but the role is fixed
+    // to employee and the initial job profile is submitted for manager approval.
+    drogon::app().getDbClient()->execSqlAsync(
+        "WITH selected_restaurant AS MATERIALIZED ("
+        " SELECT id, name FROM restaurants WHERE id = $5::uuid AND is_active = true"
+        "), new_user AS ("
+        " INSERT INTO users(email, phone, password_hash, display_name) "
+        " SELECT NULLIF($1, ''), NULLIF($2, ''), $3, $4 "
+        " FROM selected_restaurant RETURNING id, display_name"
+        "), new_membership AS ("
+        " INSERT INTO restaurant_memberships(restaurant_id, user_id, role) "
+        " SELECT r.id, u.id, 'employee' FROM selected_restaurant r CROSS JOIN new_user u "
+        " RETURNING id, restaurant_id, user_id, role"
+        "), new_employee AS ("
+        " INSERT INTO employees(restaurant_id, membership_id, employee_code, full_name, phone) "
+        " SELECT m.restaurant_id, m.id, "
+        " 'EMP-' || upper(substr(gen_random_uuid()::text, 1, 8)), $4, NULLIF($2, '') "
+        " FROM new_membership m RETURNING id, restaurant_id, membership_id"
+        "), new_session AS ("
+        " INSERT INTO auth_sessions(user_id, restaurant_id, membership_id, token_hash, "
+        " expires_at, ip_address, user_agent) "
+        " SELECT m.user_id, m.restaurant_id, m.id, $6, "
+        " now() + ($7::bigint * interval '1 second'), NULLIF($8, '')::inet, NULLIF($9, '') "
+        " FROM new_membership m RETURNING user_id, restaurant_id, membership_id, expires_at"
+        ") SELECT u.id::text AS user_id, u.display_name, "
+        "m.id::text AS membership_id, m.restaurant_id::text, m.role, "
+        "r.name AS restaurant_name, e.id::text AS employee_id, s.expires_at::text "
+        "FROM new_session s JOIN new_user u ON u.id = s.user_id "
+        "JOIN new_membership m ON m.id = s.membership_id "
+        "JOIN new_employee e ON e.membership_id = m.id "
+        "JOIN selected_restaurant r ON r.id = m.restaurant_id",
+        [response_callback, raw_token](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*response_callback, drogon::k404NotFound,
+                           "RESTAURANT_NOT_AVAILABLE",
+                           "Tanlangan restoran topilmadi yoki faol emas.");
+                return;
+            }
+            Json::Value result;
+            result["access_token"] = raw_token;
+            result["token_type"] = "Bearer";
+            result["expires_at"] = rows[0]["expires_at"].as<std::string>();
+            result["user"]["id"] = rows[0]["user_id"].as<std::string>();
+            result["user"]["display_name"] = rows[0]["display_name"].as<std::string>();
+            result["employee"]["id"] = rows[0]["employee_id"].as<std::string>();
+            Json::Value membership;
+            membership["membership_id"] = rows[0]["membership_id"].as<std::string>();
+            membership["restaurant_id"] = rows[0]["restaurant_id"].as<std::string>();
+            membership["role"] = rows[0]["role"].as<std::string>();
+            membership["restaurant_name"] = rows[0]["restaurant_name"].as<std::string>();
+            result["memberships"] = Json::arrayValue;
+            result["memberships"].append(membership);
+            result["next_step"] = "submit_job_position";
+            (*response_callback)(json_response(result, drogon::k201Created));
+        },
+        [response_callback](const std::exception_ptr &) {
+            send_error(*response_callback, drogon::k409Conflict,
+                       "ACCOUNT_ALREADY_EXISTS_OR_REGISTRATION_FAILED",
+                       "Hisob yaratilmagan. Telefon/email avval ro‘yxatdan o‘tgan yoki kiritilgan ma’lumot noto‘g‘ri.");
+        },
+        email, phone, password_hash, full_name, restaurant_id,
+        token_hash, ttl, ip_address, user_agent);
+}
+
 void accept_employee_invitation(const drogon::HttpRequestPtr &request,
                                 ResponseCallback &&callback) {
     const auto body = request->getJsonObject();
@@ -609,6 +745,20 @@ void select_restaurant(const drogon::HttpRequestPtr &request,
 
 void register_auth_routes() {
     drogon::app()
+        .registerHandler(
+            "/api/v1/restaurants",
+            [](const drogon::HttpRequestPtr &request,
+               ResponseCallback &&callback) {
+                list_public_restaurants(request, std::move(callback));
+            },
+            {drogon::Get})
+        .registerHandler(
+            "/api/v1/auth/register-employee",
+            [](const drogon::HttpRequestPtr &request,
+               ResponseCallback &&callback) {
+                register_employee(request, std::move(callback));
+            },
+            {drogon::Post})
         .registerHandler(
             "/api/v1/auth/register-owner",
             [](const drogon::HttpRequestPtr &request,
