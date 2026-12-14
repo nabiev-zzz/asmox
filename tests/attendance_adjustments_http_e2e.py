@@ -186,6 +186,12 @@ def main():
         )
         expect(status, 403, body, "Employee account cannot act as a shared QR scanner")
 
+        status, body = request(
+            "POST", "/api/v1/attendance/scan/resolve", MANAGER_TOKEN,
+            {"qr_token": qr_token}
+        )
+        expect(status, 403, body, "Manager cannot operate the QR attendance scanner")
+
         guard_hash = hashlib.sha256(GUARD_TOKEN.encode()).hexdigest()
         qr_hash = hashlib.sha256(qr_token.encode()).hexdigest()
         guard_actor_count = query_scalar(
