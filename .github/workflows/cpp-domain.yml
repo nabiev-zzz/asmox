@@ -44,6 +44,15 @@ jobs:
       - name: Run credential security tests
         run: /tmp/asmox-credential-tests
 
+      - name: Compile authentication tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror \
+            -Iinclude src/authentication.cpp tests/authentication_test.cpp \
+            -o /tmp/asmox-authentication-tests
+
+      - name: Run authentication tests
+        run: /tmp/asmox-authentication-tests
+
   backend-app-build:
     runs-on: ubuntu-latest
     steps:
