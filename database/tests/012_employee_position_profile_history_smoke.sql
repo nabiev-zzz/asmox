@@ -9,6 +9,7 @@ DECLARE
     v_manager_membership uuid;
     v_employee uuid;
     v_profile uuid;
+    v_retry_profile uuid;
     v_history_count integer;
 BEGIN
     INSERT INTO restaurants(name) VALUES ('Position Approval History Test') RETURNING id INTO v_restaurant;
@@ -49,6 +50,21 @@ BEGIN
     EXCEPTION WHEN raise_exception THEN
         IF SQLERRM <> 'Employee position-profile history is append-only' THEN RAISE; END IF;
     END;
+
+    -- A rejected application may be submitted again; old profile/history remains.
+    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code)
+    VALUES (v_restaurant, v_employee, 'waiter') RETURNING id INTO v_retry_profile;
+    UPDATE employee_position_profiles
+       SET status = 'rejected', approved_by = v_manager_membership,
+           approved_at = clock_timestamp(), rejection_reason = 'Please correct details'
+     WHERE id = v_retry_profile;
+
+    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code)
+    VALUES (v_restaurant, v_employee, 'waiter') RETURNING id INTO v_profile;
+    IF NOT EXISTS (
+        SELECT 1 FROM employee_position_profiles
+         WHERE id = v_profile AND status = 'pending'
+    ) THEN RAISE EXCEPTION 'Rejected job role could not be resubmitted'; END IF;
 END;
 $test$;
 ROLLBACK;
