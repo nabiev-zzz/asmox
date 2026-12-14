@@ -304,6 +304,86 @@ void update_work_area(const drogon::HttpRequestPtr &request, Callback &&callback
 
 
 
+
+void list_available_job_positions(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT COALESCE(jsonb_agg(jsonb_build_object("
+        "'code', jp.code, 'name', jp.display_name, 'sort_order', jp.sort_order) "
+        "ORDER BY jp.sort_order), '[]'::jsonb)::text AS positions "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "JOIN employees e ON e.restaurant_id = rm.restaurant_id AND e.membership_id = rm.id "
+        "CROSS JOIN job_positions jp "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'employee' AND e.employment_status = 'active' AND jp.is_active = true",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "EMPLOYEE_ACCESS_REQUIRED", "An active employee membership is required.");
+                return;
+            }
+            Json::Value result;
+            Json::Reader reader;
+            reader.parse(rows[0]["positions"].as<std::string>(), result["positions"]);
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k500InternalServerError, "JOB_POSITIONS_UNAVAILABLE", "Selectable job roles could not be loaded.");
+        },
+        token_hash);
+}
+
+void revoke_employee_invitation(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("invitation_id") ||
+        !(*body)["invitation_id"].isString() || (*body)["invitation_id"].asString().empty()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST", "invitation_id is required.");
+        return;
+    }
+    const std::string invitation_id = (*body)["invitation_id"].asString();
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "UPDATE employee_invitations i SET revoked_at = clock_timestamp() "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "WHERE i.restaurant_id = s.restaurant_id AND i.id = $2::uuid "
+        "AND i.accepted_at IS NULL AND i.revoked_at IS NULL "
+        "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager') "
+        "RETURNING i.id::text AS invitation_id",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k409Conflict, "INVITATION_NOT_REVOCABLE",
+                           "The invitation is not pending, is outside this restaurant, or access is denied.");
+                return;
+            }
+            Json::Value result;
+            result["invitation_id"] = rows[0]["invitation_id"].as<std::string>();
+            result["status"] = "revoked";
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k400BadRequest, "INVALID_INVITATION_ID", "The invitation ID is invalid.");
+        },
+        token_hash, invitation_id);
+}
+
 void list_my_position_profiles(const drogon::HttpRequestPtr &request, Callback &&callback) {
     const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
     if (!bearer) {
@@ -767,6 +847,15 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 }
 void register_manager_routes() {
+    drogon::app().registerHandler("/api/v1/me/available-position-roles",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            list_available_job_positions(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/manager/employee-invitations",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            revoke_employee_invitation(request, std::move(callback));
+        }, {drogon::Patch});
+
     drogon::app().registerHandler("/api/v1/manager/employees",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             create_employee_invitation(request, std::move(callback));
