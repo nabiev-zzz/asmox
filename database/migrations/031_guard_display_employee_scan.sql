@@ -88,11 +88,11 @@ BEGIN
         restaurant_id, actor_membership_id, action, entity_type, entity_id, details
     )
     SELECT p_restaurant_id, p_guard_membership_id, 'guard_attendance_qr_issued',
-           'guard_attendance_qr_session', id,
-           jsonb_build_object('expires_at', expires_at)
-      FROM guard_attendance_qr_sessions
-     WHERE restaurant_id = p_restaurant_id
-       AND token_hash = p_token_hash;
+           'guard_attendance_qr_session', q.id,
+           jsonb_build_object('expires_at', q.expires_at)
+      FROM guard_attendance_qr_sessions q
+     WHERE q.restaurant_id = p_restaurant_id
+       AND q.token_hash = p_token_hash;
 END;
 $function$;
 
