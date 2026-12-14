@@ -218,14 +218,22 @@ void resolve_attendance_scan(const drogon::HttpRequestPtr &request,
         " AND s.expires_at > clock_timestamp() AND u.is_active = true "
         " AND rm.is_active = true AND r.is_active = true "
         " AND rm.role = 'guard'"
+        "), target AS MATERIALIZED ("
+        " SELECT e.id AS employee_id, e.employee_code, e.full_name "
+        " FROM actor a JOIN employee_credentials ec "
+        " ON ec.restaurant_id = a.restaurant_id "
+        " AND ec.credential_type = 'qr_token' AND ec.secret_hash = $2 "
+        " AND ec.revoked_at IS NULL "
+        " AND (ec.expires_at IS NULL OR ec.expires_at > clock_timestamp()) "
+        " JOIN employees e ON e.restaurant_id = ec.restaurant_id "
+        " AND e.id = ec.employee_id AND e.employment_status = 'active'"
         "), issued AS MATERIALIZED ("
-        " SELECT x.* FROM actor a CROSS JOIN LATERAL "
+        " SELECT x.* FROM actor a CROSS JOIN target t CROSS JOIN LATERAL "
         " issue_attendance_scan_challenge(a.restaurant_id, a.membership_id, "
         " $2::char(64), a.token_hash, $3::char(64)) x"
         ") SELECT i.challenge_id::text, i.intended_action, i.expires_at::text, "
-        "e.id::text AS employee_id, e.employee_code, e.full_name "
-        "FROM issued i JOIN attendance_scan_challenges c ON c.id = i.challenge_id "
-        "JOIN employees e ON e.restaurant_id = c.restaurant_id AND e.id = c.employee_id",
+        "t.employee_id::text AS employee_id, t.employee_code, t.full_name "
+        "FROM issued i CROSS JOIN target t",
         [cb, raw_challenge](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 error(*cb, drogon::k403Forbidden, "SCAN_NOT_AUTHORIZED_OR_QR_INVALID",
