@@ -33,8 +33,23 @@ async function proxy(request: NextRequest, context: RouteContext) {
     });
     const raw = await upstream.text();
     let payload: unknown = {};
-    try { payload = raw ? JSON.parse(raw) : {}; }
-    catch { payload = { error: { code: "INVALID_UPSTREAM_RESPONSE", message: "Backend JSON javobi noto‘g‘ri." } }; }
+    try {
+      payload = raw ? JSON.parse(raw) : {};
+    } catch {
+      const upstreamType = upstream.headers.get("content-type") || "content-type noma’lum";
+      console.error(
+        `[ASMOX proxy] Non-JSON backend response: ${request.method} /api/${path.join("/")}; status=${upstream.status}; content-type=${upstreamType}`
+      );
+      return NextResponse.json(
+        {
+          error: {
+            code: "UPSTREAM_NON_JSON",
+            message: `Backend JSON formatida javob bermadi (HTTP ${upstream.status}; ${upstreamType}). Server vaqtincha uxlayotgan yoki xatoga uchragan bo‘lishi mumkin. Birozdan keyin qayta urinib ko‘ring.`
+          }
+        },
+        { status: 502 }
+      );
+    }
 
     const response = NextResponse.json(payload, { status: upstream.status });
     if (isLogin && upstream.ok && payload && typeof payload === "object" && "access_token" in payload) {
