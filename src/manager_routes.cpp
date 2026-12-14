@@ -80,7 +80,7 @@ void create_employee_invitation(const drogon::HttpRequestPtr &request, Callback 
     auto shared_callback = std::make_shared<Callback>(std::move(callback));
     drogon::app().getDbClient()->execSqlAsync(
         "WITH actor AS MATERIALIZED ("
-        " SELECT s.restaurant_id, rm.id AS membership_id "
+        " SELECT s.restaurant_id, rm.id AS membership_id, r.timezone "
         " FROM auth_sessions s JOIN users u ON u.id = s.user_id "
         " JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
         " JOIN restaurants r ON r.id = s.restaurant_id "
@@ -89,7 +89,7 @@ void create_employee_invitation(const drogon::HttpRequestPtr &request, Callback 
         " AND rm.role IN ('owner', 'manager')"
         "), created_employee AS ("
         " INSERT INTO employees(restaurant_id, employee_code, full_name, phone, hired_at) "
-        " SELECT a.restaurant_id, $2, $3, $4, CURRENT_DATE FROM actor a "
+        " SELECT a.restaurant_id, $2, $3, $4, (clock_timestamp() AT TIME ZONE a.timezone)::date FROM actor a "
         " WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.phone = $4) "
         " RETURNING id, restaurant_id, employee_code, full_name, phone"
         "), created_invitation AS ("
