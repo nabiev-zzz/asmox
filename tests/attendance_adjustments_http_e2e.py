@@ -362,121 +362,77 @@ def main():
 
 
         status, body = request(
-            "POST", "/api/v1/guard/employee-qr", MANAGER_TOKEN,
-            {"employee_id": EMPLOYEE_ID}
+            "POST", "/api/v1/guard/attendance-qr", MANAGER_TOKEN, {}
         )
-        expect(status, 403, body, "Manager cannot issue or manage employee QR credentials")
+        expect(status, 403, body, "Manager cannot issue the Guard's attendance QR")
 
         status, body = request(
-            "POST", "/api/v1/guard/employee-qr", GUARD_TOKEN,
-            {"employee_id": EMPLOYEE_ID}
+            "POST", "/api/v1/guard/attendance-qr", GUARD_TOKEN, {}
         )
-        expect(status, 201, body, "Guard can issue an employee QR credential")
+        expect(status, 201, body, "Guard can display the restaurant attendance QR")
         qr_token = body["qr_token"]
-        check(len(qr_token) == 64, "QR token is a 256-bit hex secret")
-
-        status, body = request(
-            "POST", "/api/v1/me/attendance-pin", EMPLOYEE_TOKEN,
-            {"pin": "482916"}
-        )
-        expect(status, 200, body, "Employee can securely set their attendance PIN")
-        check(body["pin"] == "never_returned", "API never returns the employee PIN")
-
-
-
-        status, body = request(
-            "POST", "/api/v1/attendance/scan/resolve", EMPLOYEE_TOKEN,
-            {"qr_token": qr_token}
-        )
-        expect(status, 403, body, "Employee account cannot act as a shared QR scanner")
-
-        status, body = request(
-            "POST", "/api/v1/attendance/scan/resolve", MANAGER_TOKEN,
-            {"qr_token": qr_token}
-        )
-        expect(status, 403, body, "Manager cannot operate the QR attendance scanner")
-
-        guard_hash = hashlib.sha256(GUARD_TOKEN.encode()).hexdigest()
+        check(len(qr_token) == 64, "Guard QR is a 256-bit random token")
+        check(body["valid_for_seconds"] == 60, "Guard QR expires after 60 seconds")
         qr_hash = hashlib.sha256(qr_token.encode()).hexdigest()
-        guard_actor_count = query_scalar(
-            f"SELECT count(*) FROM auth_sessions s "
-            f"JOIN users u ON u.id=s.user_id "
-            f"JOIN restaurant_memberships rm ON rm.id=s.membership_id "
-            f"AND rm.restaurant_id=s.restaurant_id "
-            f"JOIN restaurants r ON r.id=s.restaurant_id "
-            f"WHERE s.token_hash='{guard_hash}' AND s.revoked_at IS NULL "
-            f"AND s.expires_at > clock_timestamp() AND u.is_active "
-            f"AND rm.is_active AND r.is_active AND rm.role='guard'"
-        )
-        check(guard_actor_count == "1", "Guard session is active in the employee's restaurant")
-        qr_credential_count = query_scalar(
-            f"SELECT count(*) FROM employee_credentials "
-            f"WHERE restaurant_id='{RESTAURANT}' AND employee_id='{EMPLOYEE_ID}' "
-            f"AND credential_type='qr_token' AND secret_hash='{qr_hash}' "
-            f"AND revoked_at IS NULL"
-        )
-        check(qr_credential_count == "1", "Issued QR matches the active employee credential")
-        api_query_result = query_scalar(
-            f"BEGIN; WITH actor AS MATERIALIZED ("
-            f"SELECT s.restaurant_id, rm.id AS membership_id, s.token_hash "
-            f"FROM auth_sessions s JOIN users u ON u.id=s.user_id "
-            f"JOIN restaurant_memberships rm ON rm.id=s.membership_id "
-            f"AND rm.restaurant_id=s.restaurant_id "
-            f"JOIN restaurants r ON r.id=s.restaurant_id "
-            f"WHERE s.token_hash='{guard_hash}' AND s.revoked_at IS NULL "
-            f"AND s.expires_at > clock_timestamp() AND u.is_active=true "
-            f"AND rm.is_active=true AND r.is_active=true AND rm.role='guard'), "
-            f"target AS MATERIALIZED (SELECT e.id AS employee_id,e.employee_code,e.full_name "
-            f"FROM actor a JOIN employee_credentials ec ON ec.restaurant_id=a.restaurant_id "
-            f"AND ec.credential_type='qr_token' AND ec.secret_hash='{qr_hash}' "
-            f"AND ec.revoked_at IS NULL AND (ec.expires_at IS NULL OR ec.expires_at>clock_timestamp()) "
-            f"JOIN employees e ON e.restaurant_id=ec.restaurant_id AND e.id=ec.employee_id "
-            f"AND e.employment_status='active'), "
-            f"issued AS MATERIALIZED (SELECT x.* FROM actor a CROSS JOIN target t "
-            f"CROSS JOIN LATERAL issue_attendance_scan_challenge(a.restaurant_id,a.membership_id,"
-            f"'{qr_hash}'::char(64),a.token_hash,'{'f' * 64}'::char(64)) x) "
-            f"SELECT count(*) FROM issued i CROSS JOIN target t; ROLLBACK"
-        )
-        check("1" in api_query_result.splitlines(), "Exact QR resolve SQL returns the employee row")
+        check(query_scalar(
+            f"SELECT count(*) FROM guard_attendance_qr_sessions "
+            f"WHERE restaurant_id='{RESTAURANT}' AND token_hash='{qr_hash}' "
+            f"AND revoked_at IS NULL AND expires_at > clock_timestamp()"
+        ) == "1", "Database stores only the hash of the active Guard QR")
 
-        status, body = request("PATCH", "/api/v1/guard/employee-qr/revoke", MANAGER_TOKEN, {"credential_id": "00000000-0000-4000-8000-000000000000"})
-        expect(status, 403, body, "Manager cannot revoke employee QR credentials")
+        status, body = request(
+            "POST", "/api/v1/me/attendance-scan", GUARD_TOKEN,
+            {"qr_token": qr_token}
+        )
+        expect(status, 403, body, "Guard cannot submit an employee attendance scan")
+
+        status, body = request(
+            "POST", "/api/v1/me/attendance-scan", MANAGER_TOKEN,
+            {"qr_token": qr_token}
+        )
+        expect(status, 403, body, "Manager cannot submit an employee attendance scan")
 
         status, body = request(
             "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
             {"qr_token": qr_token}
         )
-        expect(status, 200, body, "Guard can resolve an employee QR scan")
-        check(body["intended_action"] == "clock_in", "First QR scan is identified as clock-in")
-        check(body["requires_pin"] is True, "QR scan requires a second identity check")
-        check(body["employee"]["id"] == EMPLOYEE_ID, "QR challenge resolves the expected employee")
-        challenge = body["challenge_token"]
+        expect(status, 410, body, "Legacy Guard-scans-employee route is disabled")
 
         status, body = request(
-            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
-            {"challenge_token": challenge, "pin": "000000"}
+            "POST", "/api/v1/me/attendance-scan", EMPLOYEE_TOKEN,
+            {"qr_token": qr_token}
         )
-        expect(status, 401, body, "Incorrect employee PIN is rejected")
-
-        status, body = request(
-            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
-            {"challenge_token": challenge, "pin": "482916"}
-        )
-        expect(status, 200, body, "Correct PIN confirms employee clock-in")
-        check(body["action"] == "clock_in" and body["status"] == "KELDI",
-              "Clock-in is recorded with the correct state")
+        expect(status, 201, body, "Employee can scan the QR displayed by Guard")
+        check(body["action"] == "clock_in" and body["status"] == "working",
+              "First employee scan records clock-in")
         qr_session_id = body["attendance_session_id"]
+        check(body["employee_name"] == "E2E Employee",
+              "Employee identity is derived from the signed-in account")
+        check(query_scalar(
+            f"SELECT count(*) FROM attendance_events WHERE session_id='{qr_session_id}' "
+            f"AND event_type='clock_in' AND recorded_by='{GUARD_MEMBER}'"
+        ) == "1", "Clock-in event records the issuing Guard as its source")
 
         status, body = request(
-            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
-            {"challenge_token": challenge, "pin": "482916"}
+            "POST", "/api/v1/me/attendance-scan", EMPLOYEE_TOKEN,
+            {"qr_token": qr_token}
         )
-        expect(status, 409, body, "A QR challenge cannot be reused")
+        expect(status, 409, body, "Same employee cannot reuse one Guard QR session")
 
-        status, body = request("GET", "/api/v1/attendance/my", EMPLOYEE_TOKEN)
-        expect(status, 200, body, "Employee can read their own attendance")
-        check(any(x["session_id"] == qr_session_id for x in body["attendance"]),
-              "Employee attendance history includes the new session")
+        status, body = request(
+            "GET", "/api/v1/guard/attendance?work_date=" + TASHKENT_TODAY,
+            GUARD_TOKEN
+        )
+        expect(status, 200, body, "Guard can view live restaurant attendance")
+        guard_row = next(x for x in body["employees"] if x["employee_id"] == EMPLOYEE_ID)
+        check(guard_row["status"] == "working" and guard_row["clock_in_at"],
+              "Guard dashboard shows the employee's arrival time")
+
+        status, body = request(
+            "GET", "/api/v1/guard/attendance?work_date=" + TASHKENT_TODAY,
+            EMPLOYEE_TOKEN
+        )
+        expect(status, 403, body, "Employee cannot open the Guard attendance dashboard")
 
         status, body = request(
             "GET", "/api/v1/manager/attendance?work_date=" + TASHKENT_TODAY,
@@ -487,22 +443,40 @@ def main():
         check(manager_row["status"] == "open", "Manager report shows the active open shift")
 
         status, body = request(
-            "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
-            {"qr_token": qr_token}
+            "POST", "/api/v1/guard/attendance-qr", GUARD_TOKEN, {}
         )
-        expect(status, 200, body, "Guard can resolve the employee's second QR scan")
-        check(body["intended_action"] == "clock_out", "Second QR scan is identified as clock-out")
-        clock_out_challenge = body["challenge_token"]
+        expect(status, 201, body, "Guard can refresh the shared attendance QR")
+        clock_out_qr = body["qr_token"]
+        check(query_scalar(
+            f"SELECT count(*) FROM guard_attendance_qr_sessions "
+            f"WHERE restaurant_id='{RESTAURANT}' AND token_hash='{qr_hash}' "
+            f"AND revoked_at IS NOT NULL"
+        ) == "1", "Refreshing the Guard QR revokes the previous token")
 
         status, body = request(
-            "POST", "/api/v1/attendance/scan/confirm", GUARD_TOKEN,
-            {"challenge_token": clock_out_challenge, "pin": "482916"}
+            "POST", "/api/v1/me/attendance-scan", EMPLOYEE_TOKEN,
+            {"qr_token": qr_token}
         )
-        expect(status, 200, body, "Correct PIN confirms employee clock-out")
-        check(body["action"] == "clock_out" and body["status"] == "KETDI",
-              "Clock-out moves the session to pending approval")
+        expect(status, 409, body, "Previous Guard QR cannot be used after refresh")
+
+        status, body = request(
+            "POST", "/api/v1/me/attendance-scan", EMPLOYEE_TOKEN,
+            {"qr_token": clock_out_qr}
+        )
+        expect(status, 201, body, "Employee scans the refreshed Guard QR to clock out")
+        check(body["action"] == "clock_out" and body["status"] == "pending_approval",
+              "Second employee scan records clock-out for manager review")
         check(body["attendance_session_id"] == qr_session_id,
-              "Clock-out closes the original active attendance session")
+              "Clock-out closes the original attendance session")
+
+        status, body = request(
+            "GET", "/api/v1/guard/attendance?work_date=" + TASHKENT_TODAY,
+            GUARD_TOKEN
+        )
+        expect(status, 200, body, "Guard can refresh the daily attendance list")
+        guard_row = next(x for x in body["employees"] if x["employee_id"] == EMPLOYEE_ID)
+        check(guard_row["status"] == "left" and guard_row["clock_out_at"],
+              "Guard dashboard shows the employee's exact departure time")
 
         status, body = request(
             "GET", "/api/v1/manager/attendance?work_date=" + TASHKENT_TODAY,
@@ -540,33 +514,23 @@ def main():
         expect(status, 409, body, "Attendance session cannot be approved twice")
 
         status, body = request(
-            "GET", "/api/v1/manager/attendance?work_date=" + TASHKENT_TODAY,
-            MANAGER_TOKEN
+            "POST", "/api/v1/guard/daily-reports/close", GUARD_TOKEN, {}
         )
-        expect(status, 200, body, "Manager daily report remains available after approval")
-        check(body["summary"]["approved"] >= 1,
-              "Manager daily summary counts the approved attendance session")
-        check(any(x["session_id"] == qr_session_id and x["status"] == "approved"
-                  for x in body["sessions"]),
-              "Manager report reflects the final approved status")
+        expect(status, 201, body, "Guard can archive the daily attendance report")
+        check(body["work_date"] == TASHKENT_TODAY,
+              "Daily report is stored against the restaurant-local work date")
+        status, body = request(
+            "GET", "/api/v1/guard/daily-reports", GUARD_TOKEN
+        )
+        expect(status, 200, body, "Guard can read the cloud report archive")
+        check(any(x["work_date"] == TASHKENT_TODAY for x in body["reports"]),
+              "Archived daily report is available for later review")
 
-        credential_id = query_scalar(
-            f"SELECT id::text FROM employee_credentials WHERE restaurant_id='{RESTAURANT}' "
-            f"AND employee_id='{EMPLOYEE_ID}' AND credential_type='qr_token' "
-            f"AND secret_hash='{qr_hash}' AND revoked_at IS NULL"
-        )
         status, body = request(
             "PATCH", "/api/v1/guard/employee-qr/revoke", GUARD_TOKEN,
-            {"credential_id": credential_id}
+            {"credential_id": "00000000-0000-4000-8000-000000000000"}
         )
-        expect(status, 200, body, "Guard can explicitly revoke an employee QR credential")
-        check(body["status"] == "revoked", "QR revocation is confirmed")
-        status, body = request(
-            "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
-            {"qr_token": qr_token}
-        )
-        expect(status, 403, body, "A revoked QR token cannot start another attendance scan")
-
+        expect(status, 410, body, "Legacy employee QR revocation endpoint is disabled")
 
         status, body = request("GET", "/api/v1/manager/attendance-adjustments")
         expect(status, 401, body, "Missing bearer token is rejected")
