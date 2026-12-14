@@ -9,6 +9,7 @@ RUN apt-get update \
        cmake \
        libargon2-dev \
        libdrogon-dev \
+       libjsoncpp-dev \
        libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
