@@ -44,7 +44,7 @@ function statusLabel(status: string) {
   return labels[status] || status || "—";
 }
 function roleLabel(role: string) {
-  return ({ owner: "Manager", manager: "Manager", guard: "Qorovul", employee: "Ishchi" } as Record<string, string>)[role] || role;
+  return ({ owner: "Owner", manager: "Manager", guard: "Qorovul", employee: "Ishchi" } as Record<string, string>)[role] || role;
 }
 
 export default function HomePage() {
@@ -95,7 +95,8 @@ export default function HomePage() {
   const [rejectReason, setRejectReason] = useState("");
 
   const role = me?.membership?.role || "";
-  const isManager = role === "owner" || role === "manager";
+  const isOwner = role === "owner";
+  const isManager = role === "manager";
   const isGuard = role === "guard";
   const isEmployee = role === "employee";
   const displayName = me?.user?.display_name || "ASMOX foydalanuvchisi";
@@ -103,8 +104,9 @@ export default function HomePage() {
   useEffect(() => {
     if (isGuard && section !== "qr") setSection("qr");
     else if (isEmployee && section !== "my") setSection("my");
-    else if (isManager && (section === "qr" || section === "my")) setSection("overview");
-  }, [isGuard, isEmployee, isManager, section]);
+    else if (isOwner && section !== "team") setSection("team");
+    else if (isManager && (section === "qr" || section === "my" || section === "team")) setSection("overview");
+  }, [isGuard, isEmployee, isOwner, isManager, section]);
 
   const loadIdentity = useCallback(async () => {
     try {
@@ -122,17 +124,20 @@ export default function HomePage() {
 
   const loadWorkspace = useCallback(async (activeRole: string, date: string) => {
     setError("");
-    if (activeRole === "owner" || activeRole === "manager") {
-      const roleTeamRequest = activeRole === "owner"
-        ? api("owner/role-invitations")
-        : Promise.resolve({ members: [], invitations: [] });
-      const [a, r, i, p, w, rt, em] = await Promise.allSettled([
+    if (activeRole === "owner") {
+      try {
+        const team = await api("owner/role-invitations");
+        setRoleTeam({ members: team.members || [], invitations: team.invitations || [] });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Owner ma’lumotlarini yuklashda xatolik.");
+      }
+    } else if (activeRole === "manager") {
+      const [a, r, i, p, w, em] = await Promise.allSettled([
         api(`manager/attendance?work_date=${date}`),
         api(`manager/daily-roster?work_date=${date}`),
         api("manager/employee-invitations"),
         api("manager/position-approvals"),
         api("manager/work-areas"),
-        roleTeamRequest,
         api("manager/employees")
       ]);
       if (a.status === "fulfilled") setAttendance(a.value);
@@ -156,10 +161,7 @@ export default function HomePage() {
       if (em.status === "fulfilled") setEmployees(em.value.employees || []);
       if (p.status === "fulfilled") setApprovals(p.value.pending_profiles || []);
       if (w.status === "fulfilled") setAreas(w.value.work_areas || []);
-      if (rt.status === "fulfilled" && activeRole === "owner") {
-        setRoleTeam({ members: rt.value.members || [], invitations: rt.value.invitations || [] });
-      }
-      const failed = [a, r, i, p, w, ...(activeRole === "owner" ? [rt] : [])].find(x => x.status === "rejected");
+      const failed = [a, r, i, p, w, em].find(x => x.status === "rejected");
       if (failed?.status === "rejected") setError(failed.reason instanceof Error ? failed.reason.message : "Ma’lumotlarni yuklashda xatolik.");
     } else if (activeRole === "employee") {
       const [a, d, w] = await Promise.allSettled([
@@ -179,6 +181,7 @@ export default function HomePage() {
   }, [me?.membership?.role, workDate, loadWorkspace]);
 
   const navItems = useMemo(() => {
+    if (isOwner) return [{ id: "team" as Section, label: "Boshqaruvchilar", icon: "♙" }];
     if (isManager) {
       const items: { id: Section; label: string; icon: string }[] = [
         { id: "overview", label: "Umumiy ko‘rinish", icon: "◫" },
@@ -188,12 +191,11 @@ export default function HomePage() {
         { id: "approvals", label: "Tasdiqlashlar", icon: "✓" },
         { id: "areas", label: "Ish joylari", icon: "⌘" }
       ];
-      if (role === "owner") items.push({ id: "team", label: "Manager va Qorovul", icon: "♙" });
       return items;
     }
     if (isGuard) return [{ id: "qr" as Section, label: "QR boshqaruvi", icon: "▧" }];
     return [{ id: "my" as Section, label: "Mening kabinetim", icon: "◉" }];
-  }, [isManager, isGuard, role]);
+  }, [isOwner, isManager, isGuard]);
 
   async function finishLogin(data: AnyRecord) {
     const available = (data.memberships || []) as Membership[];
@@ -220,7 +222,7 @@ export default function HomePage() {
       if (!available.some(item => acceptedRoles.includes(item.role))) {
         await api("auth/logout", { method: "POST", body: "{}" }).catch(() => undefined);
         throw new Error(loginRole === "manager"
-          ? "Bu akkaunt Manager profili emas. Ishchi bo‘lsangiz, Ishchi kirishini tanlang."
+          ? "Bu Owner yoki Manager profili emas. Ishchi bo‘lsangiz, Ishchi kirishini tanlang."
           : "Bu akkaunt Ishchi yoki Qorovul profili emas. Manager bo‘lsangiz, Manager kirishini tanlang.");
       }
       await finishLogin(result);
@@ -242,7 +244,7 @@ export default function HomePage() {
         })
       });
       await finishLogin(result);
-      setNotice("Manager akkaunti yaratildi. ASMOX boshqaruv kabinetiga xush kelibsiz.");
+      setNotice("Owner akkaunti yaratildi. ASMOX egasi kabinetiga xush kelibsiz.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ro‘yxatdan o‘tish amalga oshmadi.");
     } finally { setBusy(false); }
@@ -649,8 +651,8 @@ export default function HomePage() {
               </div>
               {registerRole === "manager" ? (
                 <form onSubmit={handleOwnerRegistration}>
-                  <h2>Manager akkauntini yarating</h2>
-                  <p className="muted">Restoraningizni ASMOX tizimiga ulang va Manager kabinetini oching.</p>
+                  <h2>Owner akkauntini yarating</h2>
+                  <p className="muted">Restoraningizni ASMOX tizimiga ulang va Owner kabinetini oching. Manager keyin Owner tomonidan tayinlanadi.</p>
                   <label>Ism va familiya<input autoComplete="name" value={ownerForm.full_name} onChange={e => setOwnerForm({ ...ownerForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
                   <label>Restoran nomi<input value={ownerForm.restaurant_name} onChange={e => setOwnerForm({ ...ownerForm, restaurant_name: e.target.value })} placeholder="Masalan, Oqtepa" maxLength={160} required /></label>
                   <label>Telefon<input autoComplete="tel" type="tel" value={ownerForm.phone} onChange={e => setOwnerForm({ ...ownerForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
@@ -659,7 +661,7 @@ export default function HomePage() {
                   <p className="muted small">Telefon yoki emaildan kamida bittasini kiriting.</p>
                   {error && <div className="alert error">{error}</div>}
                   {notice && <div className="alert success">{notice}</div>}
-                  <button className="primary full" disabled={busy || (!ownerForm.phone.trim() && !ownerForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Manager akkauntini yaratish"} <span>→</span></button>
+                  <button className="primary full" disabled={busy || (!ownerForm.phone.trim() && !ownerForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Owner akkauntini yaratish"} <span>→</span></button>
                 </form>
               ) : (
                 <div className="auth-invitation-notice">
@@ -702,7 +704,7 @@ export default function HomePage() {
       <section className="main-area">
         <header className="topbar"><div className="breadcrumb"><span>ASMOX</span><b>/</b>{title}</div><div className="top-actions"><span className="live-indicator"><i /> Tizim faol</span><button className="icon-button" onClick={refresh} title="Yangilash" disabled={busy}>↻</button><button type="button" className="logout-button" onClick={logout} disabled={busy}>Akkauntdan chiqish</button><div className="top-avatar">{displayName.slice(0,1).toUpperCase()}</div></div></header>
         <div className="page-content">
-          <div className="page-heading"><div><span className="eyebrow">{isManager ? "BOSHQARUV MARKAZI" : isGuard ? "XAVFSIZLIK VA DAVOMAT" : "SHAXSIY KABINET"}</span><h1>{section === "overview" ? "Xayrli kun, " + displayName.split(" ")[0] : title}</h1><p>{isManager ? "Restoran faoliyati va jamoangiz natijalarini bir joydan kuzating." : isGuard ? "Xodimlarning shaxsiy QR-kodlarini xavfsiz boshqaring." : "O‘zingizga tegishli ish ma’lumotlari."}</p></div><div className="heading-actions">{isManager && <label className="date-control"><span>ISH KUNI</span><input type="date" value={workDate} onChange={e => setWorkDate(e.target.value)} /></label>}<button className="secondary" onClick={refresh} disabled={busy}>↻ <span>Yangilash</span></button></div></div>
+          <div className="page-heading"><div><span className="eyebrow">{isOwner ? "OWNER KABINETI" : isManager ? "MANAGER BOSHQARUV MARKAZI" : isGuard ? "XAVFSIZLIK VA DAVOMAT" : "SHAXSIY KABINET"}</span><h1>{section === "overview" ? "Xayrli kun, " + displayName.split(" ")[0] : title}</h1><p>{isOwner ? "Restoran egasi sifatida Manager va Qorovul vakolatlarini boshqaring." : isManager ? "Restoran faoliyati va jamoangiz natijalarini bir joydan kuzating." : isGuard ? "Xodimlarning shaxsiy QR-kodlarini xavfsiz boshqaring." : "O‘zingizga tegishli ish ma’lumotlari."}</p></div><div className="heading-actions">{isManager && <label className="date-control"><span>ISH KUNI</span><input type="date" value={workDate} onChange={e => setWorkDate(e.target.value)} /></label>}<button className="secondary" onClick={refresh} disabled={busy}>↻ <span>Yangilash</span></button></div></div>
           {error && <div className="alert error page-alert">{error}</div>}
           {notice && <div className="alert success page-alert">{notice}<button onClick={() => setNotice("")}>×</button></div>}
 
@@ -747,7 +749,7 @@ export default function HomePage() {
 
           {isManager && section === "approvals" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">LAVOZIM SO‘ROVLARI</span><h3>Tasdiqlash navbati</h3></div><span className="soft-pill">{approvals.length} ta kutilmoqda</span></div><div className="approval-list">{approvals.map((item:AnyRecord)=><div className="approval-row" key={item.profile_id}><div className="person-avatar">{item.full_name?.slice(0,1)}</div><div className="person-info"><b>{item.full_name}</b><small>{item.employee_code} · {item.phone}</small><span className="approval-role">{item.position_name}</span></div><div className="approval-actions"><button className="approve-button" disabled={busy} onClick={()=>decideApproval(item.profile_id,"approve")}>✓ Tasdiqlash</button><button className="reject-button" disabled={busy} onClick={()=>decideApproval(item.profile_id,"reject")}>Rad etish</button></div></div>)}{approvals.length>0&&<label className="reason-field">Rad etish sababi (kamida 3 belgi)<input value={rejectReason} onChange={e=>setRejectReason(e.target.value)} placeholder="Sababni kiriting…" /></label>}{approvals.length===0&&<Empty text="Tasdiqlash kutilayotgan so‘rovlar yo‘q."/>}</div></section>}
 
-          {role === "owner" && section === "team" && <div className="content-grid">
+          {isOwner && section === "team" && <div className="content-grid">
             <section className="panel">
               <div className="panel-head"><div><span className="eyebrow">OWNER VAKOLATI</span><h3>Manager yoki Qorovul tayinlash</h3></div></div>
               <p className="muted">Manager restoran ishlarini boshqaradi. Qorovul faqat xodimlarning QR davomatini nazorat qiladi. Bu rollarni faqat Owner tayinlaydi.</p>
