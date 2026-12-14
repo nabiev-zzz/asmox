@@ -845,6 +845,160 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
         },
         token_hash, work_date, employee_id, status, note);
 }
+
+void list_employees(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "Manager akkauntiga qayta kiring.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT COALESCE(jsonb_agg(jsonb_build_object("
+        "'employee_id', e.id::text, 'employee_code', e.employee_code, "
+        "'full_name', e.full_name, 'phone', e.phone, "
+        "'employment_status', e.employment_status, "
+        "'employment_status_reason', e.employment_status_reason, "
+        "'employment_status_note', e.employment_status_note, "
+        "'hired_at', e.hired_at, 'terminated_at', e.terminated_at, "
+        "'account_active', COALESCE(rm.is_active, false), "
+        "'invitation_status', CASE WHEN i.accepted_at IS NOT NULL THEN 'accepted' "
+        "WHEN i.revoked_at IS NOT NULL THEN 'revoked' "
+        "WHEN i.expires_at <= now() THEN 'expired' "
+        "WHEN i.id IS NOT NULL THEN 'pending' ELSE 'not_invited' END) "
+        "ORDER BY e.created_at DESC) FILTER (WHERE e.id IS NOT NULL), '[]'::jsonb)::text AS employees "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships actor ON actor.id = s.membership_id AND actor.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "LEFT JOIN employees e ON e.restaurant_id = s.restaurant_id "
+        "LEFT JOIN restaurant_memberships rm ON rm.id = e.membership_id AND rm.restaurant_id = e.restaurant_id "
+        "LEFT JOIN LATERAL (SELECT ei.* FROM employee_invitations ei "
+        "WHERE ei.restaurant_id = e.restaurant_id AND ei.employee_id = e.id "
+        "ORDER BY ei.created_at DESC LIMIT 1) i ON true "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND actor.is_active = true AND r.is_active = true "
+        "AND actor.role IN ('owner', 'manager') GROUP BY s.restaurant_id",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*cb, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "Faqat faol Manager yoki Owner xodimlarni boshqarishi mumkin.");
+                return;
+            }
+            Json::Value result;
+            Json::Reader reader;
+            reader.parse(rows[0]["employees"].as<std::string>(), result["employees"]);
+            (*cb)(make_response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            send_error(*cb, drogon::k500InternalServerError, "EMPLOYEE_LIST_UNAVAILABLE", "Xodimlar ro‘yxatini yuklab bo‘lmadi.");
+        }, token_hash);
+}
+
+void change_employment_status(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "Manager akkauntiga qayta kiring.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("employee_id") ||
+        !(*body)["employee_id"].isString() || !body->isMember("status") ||
+        !(*body)["status"].isString() || !body->isMember("reason") ||
+        !(*body)["reason"].isString()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+                   "employee_id, status va reason maydonlari majburiy.");
+        return;
+    }
+    const std::string employee_id = (*body)["employee_id"].asString();
+    const std::string status = (*body)["status"].asString();
+    const std::string reason = (*body)["reason"].asString();
+    const std::string note = body->isMember("note") && (*body)["note"].isString()
+        ? (*body)["note"].asString() : std::string{};
+    const bool valid_status = status == "active" || status == "paused" || status == "terminated";
+    const bool valid_reason = reason == "resigned" || reason == "dismissed" ||
+        reason == "contract_ended" || reason == "mutual_agreement" ||
+        reason == "no_show" || reason == "temporary_leave" ||
+        reason == "disciplinary" || reason == "other" || reason == "rehired";
+    if (!valid_status || !valid_reason || employee_id.empty() || note.size() > 500 ||
+        (status == "active" && reason != "rehired") ||
+        (status == "paused" && reason != "temporary_leave" && reason != "disciplinary" && reason != "other") ||
+        (status == "terminated" && reason == "temporary_leave")) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_EMPLOYMENT_CHANGE",
+                   "Ish holati, sabab yoki izoh noto‘g‘ri. Faollashtirishda rehired, vaqtincha to‘xtatishda mos sabab tanlang.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "WITH actor AS MATERIALIZED ("
+        " SELECT s.restaurant_id, actor.id AS membership_id "
+        " FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        " JOIN restaurant_memberships actor ON actor.id = s.membership_id AND actor.restaurant_id = s.restaurant_id "
+        " JOIN restaurants r ON r.id = s.restaurant_id "
+        " WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        " AND u.is_active = true AND actor.is_active = true AND r.is_active = true "
+        " AND actor.role IN ('owner', 'manager')"
+        "), target AS MATERIALIZED ("
+        " SELECT e.id, e.restaurant_id, e.membership_id, e.employment_status AS old_status, a.membership_id AS actor_id "
+        " FROM employees e CROSS JOIN actor a "
+        " WHERE e.restaurant_id = a.restaurant_id AND e.id = $2::uuid "
+        " AND e.employment_status <> $3 "
+        " AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats "
+        "   WHERE ats.restaurant_id = e.restaurant_id AND ats.employee_id = e.id AND ats.clock_out_at IS NULL) "
+        " FOR UPDATE OF e"
+        "), updated AS ("
+        " UPDATE employees e SET employment_status = $3, "
+        " employment_status_reason = $4, employment_status_note = NULLIF($5, ''), "
+        " terminated_at = CASE WHEN $3 = 'terminated' THEN CURRENT_DATE ELSE NULL END, updated_at = now() "
+        " FROM target t WHERE e.id = t.id "
+        " RETURNING e.id, e.restaurant_id, e.membership_id, t.old_status, e.employment_status, "
+        " e.employment_status_reason, e.terminated_at, t.actor_id"
+        "), membership_change AS ("
+        " UPDATE restaurant_memberships rm SET is_active = ($3 = 'active') "
+        " FROM updated u WHERE rm.id = u.membership_id AND rm.restaurant_id = u.restaurant_id RETURNING rm.id"
+        "), revoked_sessions AS ("
+        " UPDATE auth_sessions s SET revoked_at = clock_timestamp() "
+        " FROM updated u WHERE $3 <> 'active' AND s.membership_id = u.membership_id "
+        " AND s.restaurant_id = u.restaurant_id AND s.revoked_at IS NULL RETURNING s.id"
+        "), revoked_credentials AS ("
+        " UPDATE employee_credentials ec SET revoked_at = clock_timestamp() "
+        " FROM updated u WHERE $3 <> 'active' AND ec.employee_id = u.id "
+        " AND ec.restaurant_id = u.restaurant_id AND ec.revoked_at IS NULL RETURNING ec.id"
+        "), revoked_invitations AS ("
+        " UPDATE employee_invitations ei SET revoked_at = clock_timestamp() "
+        " FROM updated u WHERE $3 <> 'active' AND ei.employee_id = u.id "
+        " AND ei.restaurant_id = u.restaurant_id AND ei.accepted_at IS NULL AND ei.revoked_at IS NULL RETURNING ei.id"
+        "), history AS ("
+        " INSERT INTO employee_employment_history(restaurant_id, employee_id, actor_membership_id, old_status, new_status, reason, note) "
+        " SELECT restaurant_id, id, actor_id, old_status, employment_status, $4, NULLIF($5, '') FROM updated RETURNING id"
+        "), audit AS ("
+        " INSERT INTO audit_logs(restaurant_id, actor_membership_id, action, entity_type, entity_id, details) "
+        " SELECT restaurant_id, actor_id, 'employee.employment_status_changed', 'employee', id, "
+        " jsonb_build_object('old_status', old_status, 'new_status', employment_status, 'reason', $4, 'note', NULLIF($5, '')) "
+        " FROM updated RETURNING id"
+        ") SELECT id::text AS employee_id, old_status, employment_status AS status, "
+        " employment_status_reason AS reason, terminated_at::text AS terminated_at FROM updated",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*cb, drogon::k409Conflict, "EMPLOYEE_STATUS_CHANGE_REJECTED",
+                           "Xodim topilmadi, holati allaqachon shu yoki ochiq ish smenasi bor. Avval smenani yakunlang.");
+                return;
+            }
+            Json::Value result;
+            result["employee_id"] = rows[0]["employee_id"].as<std::string>();
+            result["old_status"] = rows[0]["old_status"].as<std::string>();
+            result["status"] = rows[0]["status"].as<std::string>();
+            result["reason"] = rows[0]["reason"].as<std::string>();
+            result["terminated_at"] = rows[0]["terminated_at"].isNull()
+                ? Json::Value(Json::nullValue) : Json::Value(rows[0]["terminated_at"].as<std::string>());
+            (*cb)(make_response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            send_error(*cb, drogon::k500InternalServerError, "EMPLOYEE_STATUS_CHANGE_FAILED",
+                       "Xodim holatini o‘zgartirib bo‘lmadi. Ma’lumotlarni tekshiring.");
+        }, token_hash, employee_id, status, reason, note);
+}
+
 }
 void get_my_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback);
 void get_my_daily_assignment(const drogon::HttpRequestPtr &request, Callback &&callback);
@@ -863,6 +1017,14 @@ void register_manager_routes() {
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             create_employee_invitation(request, std::move(callback));
         }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/manager/employees",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            list_employees(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/manager/employees/status",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            change_employment_status(request, std::move(callback));
+        }, {drogon::Patch});
     drogon::app().registerHandler("/api/v1/manager/employee-invitations",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             list_employee_invitations(request, std::move(callback));
