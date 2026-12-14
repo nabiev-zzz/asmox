@@ -86,7 +86,7 @@ void create_employee_invitation(const drogon::HttpRequestPtr &request, Callback 
         " JOIN restaurants r ON r.id = s.restaurant_id "
         " WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         " AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        " AND rm.role IN ('owner', 'manager')"
+        " AND rm.role = 'manager'"
         "), created_employee AS ("
         " INSERT INTO employees(restaurant_id, employee_code, full_name, phone, hired_at) "
         " SELECT a.restaurant_id, $2, $3, $4, (clock_timestamp() AT TIME ZONE a.timezone)::date FROM actor a "
@@ -148,7 +148,7 @@ void list_employee_invitations(const drogon::HttpRequestPtr &request, Callback &
         "LEFT JOIN employees e ON e.restaurant_id = i.restaurant_id AND e.id = i.employee_id "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager') GROUP BY s.restaurant_id",
+        "AND rm.role = 'manager' GROUP BY s.restaurant_id",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
@@ -185,7 +185,7 @@ void list_work_areas(const drogon::HttpRequestPtr &request, Callback &&callback)
         "AND ($2::boolean OR wa.is_active = true) "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager') GROUP BY s.restaurant_id",
+        "AND rm.role = 'manager' GROUP BY s.restaurant_id",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
@@ -230,7 +230,7 @@ void create_work_area(const drogon::HttpRequestPtr &request, Callback &&callback
         "JOIN restaurants r ON r.id = s.restaurant_id "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager') "
+        "AND rm.role = 'manager' "
         "RETURNING id::text, code, display_name, is_active",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
@@ -282,7 +282,7 @@ void update_work_area(const drogon::HttpRequestPtr &request, Callback &&callback
         "WHERE wa.restaurant_id = s.restaurant_id AND wa.id = $2::uuid "
         "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager') "
+        "AND rm.role = 'manager' "
         "RETURNING wa.id::text, wa.code, wa.display_name, wa.is_active",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
@@ -365,7 +365,7 @@ void revoke_employee_invitation(const drogon::HttpRequestPtr &request, Callback 
         "AND i.accepted_at IS NULL AND i.revoked_at IS NULL "
         "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager') "
+        "AND rm.role = 'manager' "
         "RETURNING i.id::text AS invitation_id",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
@@ -507,7 +507,7 @@ void list_position_approvals(const drogon::HttpRequestPtr &request, Callback &&c
         "LEFT JOIN job_positions jp ON jp.code = p.position_code "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager') GROUP BY s.restaurant_id",
+        "AND rm.role = 'manager' GROUP BY s.restaurant_id",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
@@ -567,7 +567,7 @@ void decide_position_approval(const drogon::HttpRequestPtr &request, Callback &&
         "WHERE p.restaurant_id = s.restaurant_id AND p.id = $2::uuid AND p.status = 'pending' "
         "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager') "
+        "AND rm.role = 'manager' "
         "RETURNING p.id::text AS profile_id, p.employee_id::text AS employee_id, "
         "p.position_code, p.status, p.rejection_reason, p.approved_at",
         [shared_callback](const drogon::orm::Result &rows) {
@@ -644,7 +644,7 @@ void get_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callback
         "LEFT JOIN daily_rosters dr ON dr.restaurant_id = s.restaurant_id AND dr.work_date = $2::date "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager')",
+        "AND rm.role = 'manager'",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
@@ -693,7 +693,7 @@ void change_roster_state(const drogon::HttpRequestPtr &request, Callback &&callb
           "WHERE dr.restaurant_id = s.restaurant_id AND dr.work_date = $2::date AND dr.status = 'draft' "
           "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
           "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-          "AND rm.role IN ('owner', 'manager') RETURNING dr.id::text, dr.status"
+          "AND rm.role = 'manager' RETURNING dr.id::text, dr.status"
         : "UPDATE daily_rosters dr SET status = 'closed', updated_by = rm.id, updated_at = now() "
           "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
           "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
@@ -701,7 +701,7 @@ void change_roster_state(const drogon::HttpRequestPtr &request, Callback &&callb
           "WHERE dr.restaurant_id = s.restaurant_id AND dr.work_date = $2::date AND dr.status = 'published' "
           "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
           "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-          "AND rm.role IN ('owner', 'manager') RETURNING dr.id::text, dr.status";
+          "AND rm.role = 'manager' RETURNING dr.id::text, dr.status";
     drogon::app().getDbClient()->execSqlAsync(
         sql,
         [shared_callback, target_status](const drogon::orm::Result &rows) {
@@ -770,7 +770,7 @@ void save_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callbac
         "CROSS JOIN LATERAL save_daily_roster_assignments(s.restaurant_id, $2::date, s.membership_id, $3::jsonb) AS result "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager')",
+        "AND rm.role = 'manager'",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED",
@@ -829,7 +829,7 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
         "JOIN restaurants r ON r.id = s.restaurant_id "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager')",
+        "AND rm.role = 'manager'",
         [shared_callback](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
@@ -878,7 +878,7 @@ void list_employees(const drogon::HttpRequestPtr &request, Callback &&callback) 
         "ORDER BY ei.created_at DESC LIMIT 1) i ON true "
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         "AND u.is_active = true AND actor.is_active = true AND r.is_active = true "
-        "AND actor.role IN ('owner', 'manager') GROUP BY s.restaurant_id",
+        "AND actor.role = 'manager' GROUP BY s.restaurant_id",
         [cb](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 send_error(*cb, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "Faqat faol Manager yoki Owner xodimlarni boshqarishi mumkin.");
@@ -937,7 +937,7 @@ void change_employment_status(const drogon::HttpRequestPtr &request, Callback &&
         " JOIN restaurants r ON r.id = s.restaurant_id "
         " WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
         " AND u.is_active = true AND actor.is_active = true AND r.is_active = true "
-        " AND actor.role IN ('owner', 'manager')"
+        " AND actor.role = 'manager'"
         "), target AS MATERIALIZED ("
         " SELECT e.id, e.restaurant_id, e.membership_id, e.employment_status AS old_status, a.membership_id AS actor_id "
         " FROM employees e CROSS JOIN actor a "
