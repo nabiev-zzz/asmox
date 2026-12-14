@@ -90,9 +90,6 @@ void register_owner(const drogon::HttpRequestPtr &request,
                    "Ism, restoran nomi, telefon yoki email va 12–128 belgili parolni to‘g‘ri kiriting.");
         return;
     }
-    if (!email.empty()) {
-        email = drogon::utils::toLower(email);
-    }
     try {
         while (!phone.empty() && phone.front() == ' ') phone.erase(phone.begin());
         while (!phone.empty() && phone.back() == ' ') phone.pop_back();
