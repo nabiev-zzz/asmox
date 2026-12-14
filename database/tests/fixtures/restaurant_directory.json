@@ -1,0 +1,15 @@
+[
+  {
+    "source_id": "node/990000001",
+    "name": "ASMOX Directory Seed Test",
+    "region": "Toshkent",
+    "district": "Yunusobod",
+    "address": "Test manzil 1",
+    "latitude": 41.365,
+    "longitude": 69.285,
+    "category": "restaurant",
+    "phone": null,
+    "website": null,
+    "source_updated_at": "2026-12-14T00:00:00+00:00"
+  }
+]
