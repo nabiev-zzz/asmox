@@ -31,7 +31,7 @@ Manager employee onboarding endpoints (implemented):
 Account credentials use Argon2id password hashing and opaque server-side sessions. Phone OTP, SMS delivery, password recovery and account transfer for an already registered phone remain future work.
 
 Employee self-registration endpoints (implemented):
-- `GET /api/v1/restaurants` — public directory of active restaurants (up to 200), returning restaurant IDs and names so a worker can choose their workplace.
+- `GET /api/v1/restaurants?q=<name>` — public searchable directory of active restaurants already registered in ASMOXX (up to 1,000 results; omit `q` to list them). Search is case-insensitive and matches restaurant names. This is not yet a complete external directory of every restaurant in Uzbekistan; nationwide coverage requires importing and maintaining a verified national places dataset.
 - `POST /api/v1/auth/register-employee` — accepts `{ "full_name": "...", "phone": "...", "email": "...", "password": "...", "restaurant_id": "uuid" }`. The server verifies that the selected restaurant is active, creates the user, an `employee` membership and an employee record with a generated employee code, and issues a session atomically. The role is fixed server-side; client-supplied role fields are ignored. The employee's initial Runner job profile is submitted by the web client and remains pending until manager approval.
 - Employee self-registration does not create a manager or guard membership. Contact ownership verification is not yet integrated and must be added before relying on phone/email as verified identity.
 
