@@ -30,6 +30,11 @@ Manager employee onboarding endpoints (implemented):
 
 Account credentials use Argon2id password hashing and opaque server-side sessions. Phone OTP, SMS delivery, password recovery and account transfer for an already registered phone remain future work.
 
+Employee self-registration endpoints (implemented):
+- `GET /api/v1/restaurants` — public directory of active restaurants (up to 200), returning restaurant IDs and names so a worker can choose their workplace.
+- `POST /api/v1/auth/register-employee` — accepts `{ "full_name": "...", "phone": "...", "email": "...", "password": "...", "restaurant_id": "uuid" }`. The server verifies that the selected restaurant is active, creates the user, an `employee` membership and an employee record with a generated employee code, and issues a session atomically. The role is fixed server-side; client-supplied role fields are ignored. The employee's initial Runner job profile is submitted by the web client and remains pending until manager approval.
+- Employee self-registration does not create a manager or guard membership. Contact ownership verification is not yet integrated and must be added before relying on phone/email as verified identity.
+
 Owner registration endpoint (implemented):
 - `POST /api/v1/auth/register-owner` — accepts `{ "full_name": "...", "restaurant_name": "...", "phone": "...", "email": "...", "password": "..." }`. At least one of phone or email is required; password must be 12–128 characters. A single PostgreSQL statement atomically creates the user, restaurant, `owner` membership and initial session. The role is hard-coded server-side and is never accepted from the request. Duplicate phone/email values are rejected by database uniqueness constraints.
 - The current first-release flow does not yet send phone OTP or email verification. Contact ownership verification and business/restaurant verification must be added before treating these accounts as fully verified in production.
