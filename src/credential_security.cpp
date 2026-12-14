@@ -1,6 +1,7 @@
 #include "asmox/credential_security.h"
 
 #include <array>
+#include <cstdint>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
