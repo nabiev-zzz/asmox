@@ -116,16 +116,15 @@ Database foundation: migrations `005_employee_position_profiles.sql` through `02
 
 ## Attendance
 
-Employee credential and scanner endpoints (implemented):
-- `POST /api/v1/guard/employee-qr` — accepts `{ "employee_id": "uuid" }`; creates or rotates the employee's QR credential. The raw 256-bit QR token is returned once only; the database stores its SHA-256 digest. Only an active guard session can issue or rotate QR credentials. Managers and owners cannot access this operation.
-- `PATCH /api/v1/guard/employee-qr/revoke` — accepts `{ "credential_id": "uuid" }`; explicitly revokes one active QR credential. Only an active guard can revoke it; revocation is restaurant-scoped and audit-logged. A revoked token can no longer be scanned.
-- `POST /api/v1/me/attendance-pin` — accepts `{ "pin": "123456" }`; employee sets or replaces their own six-digit PIN. PINs are Argon2id-hashed; raw PINs are never stored or returned.
-- `POST /api/v1/attendance/scan/resolve` — an active guard submits `{ "qr_token": "..." }`; returns employee identity, intended action (`clock_in` or `clock_out`) and a 90-second, single-use challenge bound to the scanner's current session.
-- `POST /api/v1/attendance/scan/confirm` — accepts `{ "challenge_token": "...", "pin": "123456" }`; server verifies the employee PIN using Argon2id and confirms the attendance transaction. Five failed PIN attempts lock the PIN for 15 minutes; the challenge is also consumed after five incorrect attempts, expires after 90 seconds and is single-use.
-- The scanner must remain authenticated as an active guard for both resolve and confirm. A revoked or expired scanner session cannot confirm an existing challenge.
-- The database generates attendance timestamps. Clock-out sessions become `pending_approval`; a scan does not itself approve payroll time.
-- An employee marked `OFF` for the restaurant-local date cannot receive a scan challenge or clock in. The database enforces this on both challenge issuance and attendance-session creation; clock-out remains allowed for an already-open session.
-- QR credentials are exclusively managed by the guard: issuing a replacement revokes the previous QR credential, and the guard can explicitly revoke an active credential. Owners and managers cannot issue, rotate, revoke or scan employee QR credentials. A single active QR and PIN credential are allowed per employee.
+Guard-displayed QR and employee-side scanning (implemented):
+- `POST /api/v1/guard/attendance-qr` — an active Guard creates a restaurant-wide QR session. The raw 256-bit token is returned only to the Guard dashboard and shown as a QR image. It expires after 60 seconds; the dashboard refreshes it every 40 seconds. Issuing a new code revokes the previous active code for that restaurant.
+- `POST /api/v1/me/attendance-scan` — an authenticated Employee submits `{ "qr_token": "..." }` after scanning the Guard's screen. The server derives employee and restaurant identity from the Employee session; the client cannot submit another employee's ID. The database chooses `clock_in` or `clock_out` from the current open attendance session and records the exact server timestamp.
+- Each Guard QR session can be used once per employee. A duplicate scan by the same employee against the same QR session is rejected. QR token hashes, not raw tokens, are stored.
+- `GET /api/v1/guard/attendance?work_date=YYYY-MM-DD` — Guard sees all active employees, their arrival/departure times and current state for the selected restaurant-local day.
+- `POST /api/v1/guard/daily-reports/close` and `GET /api/v1/guard/daily-reports` — Guard archives and reads immutable daily snapshots in the cloud database. Reports are not sent to the Manager.
+- Clock-out sessions become `pending_approval`; attendance time is not treated as approved payroll time until the Manager reviews it.
+- Employees marked `OFF` cannot clock in. Existing open sessions may still be clocked out.
+- Legacy `/guard/employee-qr`, `/guard/employee-qr/revoke`, `/me/attendance-pin`, and `/attendance/scan/*` routes return HTTP 410 and are no longer part of the attendance workflow.
 
 Manager attendance monitoring and completed-session decisions (implemented):
 - `GET /api/v1/manager/attendance?work_date=YYYY-MM-DD` — returns restaurant-local daily attendance sessions, employee identity, clock-in/out timestamps, elapsed seconds, immutable event timeline, and summary counts for present, currently working, awaiting approval, approved and rejected sessions. Results are scoped to the authenticated restaurant and owner/manager membership.
