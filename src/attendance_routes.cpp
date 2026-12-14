@@ -595,6 +595,237 @@ void decide_manager_attendance(const drogon::HttpRequestPtr &request,
 }
 
 
+
+void submit_my_attendance_adjustment(const drogon::HttpRequestPtr &request,
+                                     Callback &&callback) {
+    std::string bearer;
+    if (!read_bearer(request, bearer)) {
+        error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+              "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("session_id") ||
+        !(*body)["session_id"].isString() || (*body)["session_id"].asString().empty() ||
+        !body->isMember("reason") || !(*body)["reason"].isString()) {
+        error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+              "session_id and reason are required.");
+        return;
+    }
+
+    auto read_timestamp = [&](const char *field, std::string &value) -> bool {
+        if (!body->isMember(field) || (*body)[field].isNull()) return true;
+        if (!(*body)[field].isString()) return false;
+        value = (*body)[field].asString();
+        return value.size() <= 80;
+    };
+    std::string proposed_clock_in;
+    std::string proposed_clock_out;
+    if (!read_timestamp("proposed_clock_in", proposed_clock_in) ||
+        !read_timestamp("proposed_clock_out", proposed_clock_out) ||
+        (proposed_clock_in.empty() && proposed_clock_out.empty())) {
+        error(callback, drogon::k400BadRequest, "INVALID_PROPOSED_TIME",
+              "Provide at least one valid proposed_clock_in or proposed_clock_out timestamp.");
+        return;
+    }
+    const std::string reason = (*body)["reason"].asString();
+    if (reason.size() < 3 || reason.size() > 1000) {
+        error(callback, drogon::k400BadRequest, "INVALID_REASON",
+              "The correction reason must contain 3 to 1000 characters.");
+        return;
+    }
+
+    const std::string token_hash = security::sha256_hex(bearer);
+    const std::string session_id = (*body)["session_id"].asString();
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "INSERT INTO attendance_adjustments("
+        "restaurant_id, session_id, requested_by, proposed_clock_in, proposed_clock_out, reason) "
+        "SELECT s.restaurant_id, a.id, s.membership_id, "
+        "NULLIF($3, '')::timestamptz, NULLIF($4, '')::timestamptz, $5 "
+        "FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        " AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "JOIN employees e ON e.restaurant_id = rm.restaurant_id "
+        " AND e.membership_id = rm.id "
+        "JOIN attendance_sessions a ON a.restaurant_id = e.restaurant_id "
+        " AND a.employee_id = e.id AND a.id = $2::uuid "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        "AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'employee' "
+        "RETURNING id::text AS adjustment_id, status, created_at::text AS created_at",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                error(*cb, drogon::k403Forbidden, "EMPLOYEE_SESSION_ACCESS_REQUIRED",
+                      "An active employee may request corrections only for their own attendance session.");
+                return;
+            }
+            Json::Value result;
+            result["adjustment_id"] = rows[0]["adjustment_id"].as<std::string>();
+            result["status"] = rows[0]["status"].as<std::string>();
+            result["created_at"] = rows[0]["created_at"].as<std::string>();
+            (*cb)(response(result, drogon::k201Created));
+        },
+        [cb](const std::exception_ptr &) {
+            error(*cb, drogon::k409Conflict, "ATTENDANCE_ADJUSTMENT_NOT_CREATED",
+                  "The correction request conflicts with the session, proposed times, or an existing pending request.");
+        },
+        token_hash, session_id, proposed_clock_in, proposed_clock_out, reason);
+}
+
+void list_manager_attendance_adjustments(const drogon::HttpRequestPtr &request,
+                                         Callback &&callback) {
+    std::string bearer;
+    if (!read_bearer(request, bearer)) {
+        error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+              "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "WITH actor AS MATERIALIZED ("
+        " SELECT s.restaurant_id, s.membership_id "
+        " FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        " JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        "  AND rm.restaurant_id = s.restaurant_id "
+        " JOIN restaurants r ON r.id = s.restaurant_id "
+        " WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        " AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        " AND rm.is_active = true AND r.is_active = true "
+        " AND rm.role IN ('owner', 'manager')"
+        ") "
+        "SELECT COALESCE(jsonb_agg(jsonb_build_object("
+        " 'adjustment_id', a.id::text, 'session_id', a.session_id::text, "
+        " 'employee', jsonb_build_object('id', e.id::text, "
+        "  'employee_code', e.employee_code, 'full_name', e.full_name), "
+        " 'requested_by', requester.display_name, "
+        " 'clock_in_at', s.clock_in_at, 'clock_out_at', s.clock_out_at, "
+        " 'proposed_clock_in', a.proposed_clock_in, "
+        " 'proposed_clock_out', a.proposed_clock_out, "
+        " 'reason', a.reason, 'status', a.status, 'created_at', a.created_at, "
+        " 'history', COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        "  'action', h.action, 'snapshot', h.snapshot, 'occurred_at', h.occurred_at, "
+        "  'actor', actor_user.display_name) ORDER BY h.occurred_at) "
+        "  FROM attendance_adjustment_history h "
+        "  JOIN restaurant_memberships actor_rm ON actor_rm.restaurant_id = h.restaurant_id "
+        "   AND actor_rm.id = h.actor_membership_id "
+        "  JOIN users actor_user ON actor_user.id = actor_rm.user_id "
+        "  WHERE h.restaurant_id = a.restaurant_id AND h.adjustment_id = a.id), '[]'::jsonb)"
+        ") ORDER BY a.created_at DESC) FILTER (WHERE a.id IS NOT NULL), "
+        "'[]'::jsonb)::text AS adjustments "
+        "FROM actor x "
+        "LEFT JOIN attendance_adjustments a ON a.restaurant_id = x.restaurant_id "
+        " AND a.status = 'pending' "
+        "LEFT JOIN attendance_sessions s ON s.restaurant_id = a.restaurant_id AND s.id = a.session_id "
+        "LEFT JOIN employees e ON e.restaurant_id = s.restaurant_id AND e.id = s.employee_id "
+        "LEFT JOIN restaurant_memberships req_rm ON req_rm.restaurant_id = a.restaurant_id "
+        " AND req_rm.id = a.requested_by "
+        "LEFT JOIN users requester ON requester.id = req_rm.user_id",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                error(*cb, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED",
+                      "An active owner or manager session is required.");
+                return;
+            }
+            Json::Value result;
+            Json::Reader reader;
+            reader.parse(rows[0]["adjustments"].as<std::string>(), result["adjustments"]);
+            result["count"] = static_cast<Json::UInt>(result["adjustments"].size());
+            (*cb)(response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            error(*cb, drogon::k500InternalServerError, "ATTENDANCE_ADJUSTMENTS_UNAVAILABLE",
+                  "The attendance correction queue could not be loaded.");
+        },
+        token_hash);
+}
+
+void decide_manager_attendance_adjustment(const drogon::HttpRequestPtr &request,
+                                          Callback &&callback) {
+    std::string bearer;
+    if (!read_bearer(request, bearer)) {
+        error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+              "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("adjustment_id") ||
+        !(*body)["adjustment_id"].isString() || !body->isMember("decision") ||
+        !(*body)["decision"].isString()) {
+        error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+              "adjustment_id and decision are required.");
+        return;
+    }
+    const std::string adjustment_id = (*body)["adjustment_id"].asString();
+    const std::string decision = (*body)["decision"].asString();
+    if (decision != "approve" && decision != "reject") {
+        error(callback, drogon::k400BadRequest, "INVALID_DECISION",
+              "decision must be approve or reject.");
+        return;
+    }
+    std::string note;
+    if (body->isMember("note") && !(*body)["note"].isNull()) {
+        if (!(*body)["note"].isString()) {
+            error(callback, drogon::k400BadRequest, "INVALID_NOTE",
+                  "note must be a string.");
+            return;
+        }
+        note = (*body)["note"].asString();
+    }
+    if ((decision == "reject" && note.size() < 3) || note.size() > 1000) {
+        error(callback, drogon::k400BadRequest, "INVALID_NOTE",
+              "A rejection reason must contain 3 to 1000 characters; notes may not exceed 1000 characters.");
+        return;
+    }
+
+    const std::string db_decision = decision == "approve" ? "approved" : "rejected";
+    const std::string token_hash = security::sha256_hex(bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT result.adjustment_id::text AS adjustment_id, "
+        "result.resulting_status, result.decided_at::text AS decided_at, "
+        "result.session_id::text AS session_id, a.clock_in_at::text AS applied_clock_in, "
+        "a.clock_out_at::text AS applied_clock_out "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        " AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "CROSS JOIN LATERAL decide_attendance_adjustment("
+        "s.restaurant_id, s.membership_id, $2::uuid, $3::text, NULLIF($4, '')) result "
+        "JOIN attendance_sessions a ON a.restaurant_id = s.restaurant_id "
+        " AND a.id = result.session_id "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        "AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager')",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                error(*cb, drogon::k409Conflict, "ATTENDANCE_ADJUSTMENT_DECISION_CONFLICT",
+                      "The request is no longer pending, is outside this restaurant, or cannot be applied.");
+                return;
+            }
+            Json::Value result;
+            result["adjustment_id"] = rows[0]["adjustment_id"].as<std::string>();
+            result["session_id"] = rows[0]["session_id"].as<std::string>();
+            result["status"] = rows[0]["resulting_status"].as<std::string>();
+            result["decided_at"] = rows[0]["decided_at"].as<std::string>();
+            if (result["status"].asString() == "approved") {
+                result["applied_clock_in"] = rows[0]["applied_clock_in"].as<std::string>();
+                result["applied_clock_out"] = rows[0]["applied_clock_out"].as<std::string>();
+            }
+            (*cb)(response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            error(*cb, drogon::k409Conflict, "ATTENDANCE_ADJUSTMENT_DECISION_REJECTED",
+                  "The decision could not be recorded. Check the request state and decision note.");
+        },
+        token_hash, adjustment_id, db_decision, note);
+}
+
 }  // namespace
 
 void register_attendance_routes() {
@@ -633,6 +864,22 @@ void register_attendance_routes() {
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             confirm_attendance_scan(request, std::move(callback));
         }, {drogon::Post});
+    drogon::app().registerHandler(
+        "/api/v1/attendance/adjustments",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            submit_my_attendance_adjustment(request, std::move(callback));
+        }, {drogon::Post});
+    drogon::app().registerHandler(
+        "/api/v1/manager/attendance-adjustments",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            list_manager_attendance_adjustments(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler(
+        "/api/v1/manager/attendance-adjustments/decision",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            decide_manager_attendance_adjustment(request, std::move(callback));
+        }, {drogon::Patch});
+
 }
 
 }  // namespace asmox::http
