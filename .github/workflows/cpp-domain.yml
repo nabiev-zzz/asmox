@@ -1,0 +1,29 @@
+name: C++ domain checks
+
+on:
+  push:
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/**"
+      - ".github/workflows/cpp-domain.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "include/**"
+      - "tests/**"
+      - ".github/workflows/cpp-domain.yml"
+
+jobs:
+  attendance-domain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile attendance rules and tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror             -Iinclude             src/attendance_rules.cpp tests/attendance_rules_test.cpp             -o /tmp/asmox-attendance-tests
+
+      - name: Run attendance domain tests
+        run: /tmp/asmox-attendance-tests
