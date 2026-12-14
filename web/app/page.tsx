@@ -25,9 +25,15 @@ function todayLocal() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
-function formatTime(value?: string | null) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("uz-UZ", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+function formatTime(value?: string | number | null) {
+  if (value === null || value === undefined || value === "") return "—";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat("uz-UZ", { hour: "2-digit", minute: "2-digit" }).format(date);
+  } catch {
+    return "—";
+  }
 }
 function duration(seconds = 0) {
   const h = Math.floor(seconds / 3600);
@@ -564,9 +570,14 @@ export default function HomePage() {
         body: JSON.stringify({ qr_token: qrToken })
       });
       setScannerOpen(false);
-      setNotice(`${result.message} Vaqt: ${formatTime(result.recorded_at)}.`);
-      const history = await api("attendance/my");
-      setMyAttendance(history.attendance || []);
+      const recordedAt = result.recorded_at ?? result.scanned_at ?? result.clock_in_at ?? result.clock_out_at ?? null;
+      setNotice(`${result.message || "Davomat muvaffaqiyatli qayd etildi."} Vaqt: ${formatTime(recordedAt)}.`);
+      try {
+        const history = await api("attendance/my");
+        setMyAttendance(Array.isArray(history.attendance) ? history.attendance : []);
+      } catch {
+        // Attendance scan is already committed; a history refresh failure must not undo its success notice.
+      }
     } catch (e) {
       setScannerOpen(false);
       setError(e instanceof Error ? e.message : "Davomat QR-kodi qabul qilinmadi.");
