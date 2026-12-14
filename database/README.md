@@ -15,6 +15,7 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 9. `009_daily_employee_status_immutable.sql`
 10. `010_atomic_employee_day_status.sql`
 11. `011_grant_daily_status_function.sql`
+12. `012_atomic_daily_roster_assignments.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
