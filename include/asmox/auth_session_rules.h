@@ -4,6 +4,7 @@ namespace asmox::auth {
 
 enum class SessionState {
     active,
+    not_found,
     expired,
     revoked,
     user_inactive,
