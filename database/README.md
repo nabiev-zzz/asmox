@@ -50,3 +50,7 @@ The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 11. Do not calculate payroll from unapproved or incomplete sessions. Break pay, overtime, rounding and approval policy require explicit product decisions.
 
 Treat applied migrations as immutable. Add a new numbered migration for future changes.
+
+## Application database role
+
+Migration 011 creates the non-login role `asmox_app`, revokes function execution from `PUBLIC`, and grants the guarded daily-status function to `asmox_app`. Provision the actual login role separately, then grant it membership with `GRANT asmox_app TO your_application_login_role;`. Never grant this function to `PUBLIC` or expose database credentials to clients.
