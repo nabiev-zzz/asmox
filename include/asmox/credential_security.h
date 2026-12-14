@@ -19,6 +19,6 @@ namespace asmox::security {
 
 // Verifies a PIN against an Argon2id encoded hash. Returns false for malformed hashes.
 [[nodiscard]] bool verify_pin(std::string_view pin,
-                              std::string_view encoded_hash) noexcept;
+                              std::string_view encoded_hash);
 
 }  // namespace asmox::security
