@@ -4,11 +4,19 @@ on:
   push:
     paths:
       - "database/**"
-      - ".github/workflows/database.yml"\n      - "src/**"\n      - "include/**"\n      - "CMakeLists.txt"\n      - "tests/attendance_adjustments_http_e2e.py"
+      - ".github/workflows/database.yml"
+      - "src/**"
+      - "include/**"
+      - "CMakeLists.txt"
+      - "tests/attendance_adjustments_http_e2e.py"
   pull_request:
     paths:
       - "database/**"
       - ".github/workflows/database.yml"
+      - "src/**"
+      - "include/**"
+      - "CMakeLists.txt"
+      - "tests/attendance_adjustments_http_e2e.py"
 
 jobs:
   postgres-schema:
