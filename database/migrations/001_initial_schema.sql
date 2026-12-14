@@ -168,6 +168,7 @@ CREATE TABLE attendance_sessions (
     FOREIGN KEY (restaurant_id, approved_by)
         REFERENCES restaurant_memberships(restaurant_id, id) ON DELETE RESTRICT,
     UNIQUE (restaurant_id, id),
+    UNIQUE (restaurant_id, id, employee_id),
     CHECK (clock_out_at IS NULL OR clock_out_at > clock_in_at),
     CHECK (
       (status <> 'approved') OR
@@ -351,12 +352,12 @@ CREATE INDEX audit_logs_entity_idx
 
 -- Defense in depth: event and audit history is append-only.
 CREATE FUNCTION reject_history_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $function$
 BEGIN
     RAISE EXCEPTION 'Table %.% is append-only; create a correcting record instead',
         TG_TABLE_SCHEMA, TG_TABLE_NAME;
 END;
-$;
+$function$;
 
 CREATE TRIGGER attendance_events_no_mutation
 BEFORE UPDATE OR DELETE ON attendance_events
