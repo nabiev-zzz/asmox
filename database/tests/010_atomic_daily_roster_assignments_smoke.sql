@@ -27,14 +27,16 @@ BEGIN
     INSERT INTO users(email, display_name) VALUES ('atomic-roster-emp1@example.test', 'Runner One') RETURNING id INTO v_employee_user;
     INSERT INTO restaurant_memberships(restaurant_id, user_id, role) VALUES (v_restaurant, v_employee_user, 'employee') RETURNING id INTO v_employee_membership;
     INSERT INTO employees(restaurant_id, membership_id, employee_code, full_name) VALUES (v_restaurant, v_employee_membership, 'AR-001', 'Runner One') RETURNING id INTO v_employee;
-    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code, status, approved_by, approved_at)
-    VALUES (v_restaurant, v_employee, 'runner', 'active', v_manager_membership, clock_timestamp()) RETURNING id INTO v_profile;
+    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code)
+    VALUES (v_restaurant, v_employee, 'runner') RETURNING id INTO v_profile;
+    UPDATE employee_position_profiles SET status = 'active', approved_by = v_manager_membership, approved_at = clock_timestamp() WHERE id = v_profile;
 
     INSERT INTO users(email, display_name) VALUES ('atomic-roster-emp2@example.test', 'Waiter Two') RETURNING id INTO v_employee2_user;
     INSERT INTO restaurant_memberships(restaurant_id, user_id, role) VALUES (v_restaurant, v_employee2_user, 'employee') RETURNING id INTO v_employee2_membership;
     INSERT INTO employees(restaurant_id, membership_id, employee_code, full_name) VALUES (v_restaurant, v_employee2_membership, 'AR-002', 'Waiter Two') RETURNING id INTO v_employee2;
-    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code, status, approved_by, approved_at)
-    VALUES (v_restaurant, v_employee2, 'waiter', 'active', v_manager_membership, clock_timestamp()) RETURNING id INTO v_profile2;
+    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code)
+    VALUES (v_restaurant, v_employee2, 'waiter') RETURNING id INTO v_profile2;
+    UPDATE employee_position_profiles SET status = 'active', approved_by = v_manager_membership, approved_at = clock_timestamp() WHERE id = v_profile2;
 
     INSERT INTO restaurant_work_areas(restaurant_id, code, display_name, created_by, updated_by)
     VALUES (v_restaurant, 'mangal', 'Mangal', v_manager_membership, v_manager_membership) RETURNING id INTO v_area;
