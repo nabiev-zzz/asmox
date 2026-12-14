@@ -146,6 +146,20 @@ BEGIN
         NULL;
     END;
 
+    -- Status records cannot be deleted; changes must preserve history.
+    BEGIN
+        DELETE FROM daily_employee_statuses WHERE id = v_status_id;
+        RAISE EXCEPTION 'Daily employee status record was deleted';
+    EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM = 'Daily employee status record was deleted' THEN
+            RAISE;
+        END IF;
+    WHEN OTHERS THEN
+        IF SQLERRM = 'Daily employee status record was deleted' THEN
+            RAISE;
+        END IF;
+    END;
+
     -- Employees cannot change their own day status.
     BEGIN
         UPDATE daily_employee_statuses
