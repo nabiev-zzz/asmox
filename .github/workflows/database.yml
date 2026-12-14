@@ -123,4 +123,5 @@ jobs:
           ASMOX_DB_NAME: asmox_test
           ASMOX_DB_USER: asmox
           ASMOX_DB_PASSWORD: asmox_test_password
+          ASMOX_RESTAURANT_DIRECTORY_FILE: database/tests/fixtures/restaurant_directory.json
         run: python3 tests/attendance_adjustments_http_e2e.py
