@@ -97,11 +97,11 @@ void issue_employee_qr(const drogon::HttpRequestPtr &request,
         "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
         "AND s.expires_at > clock_timestamp() AND u.is_active = true "
         "AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager')",
+        "AND rm.role = 'guard'",
         [cb, raw_qr](const drogon::orm::Result &rows) {
             if (rows.empty()) {
-                error(*cb, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED",
-                      "An active owner or manager session is required.");
+                error(*cb, drogon::k403Forbidden, "GUARD_ACCESS_REQUIRED",
+                      "An active guard session is required to manage employee QR credentials.");
                 return;
             }
             Json::Value result;
@@ -113,7 +113,7 @@ void issue_employee_qr(const drogon::HttpRequestPtr &request,
         },
         [cb](const std::exception_ptr &) {
             error(*cb, drogon::k409Conflict, "QR_CREDENTIAL_NOT_ISSUED",
-                  "The employee was not found, is inactive, or the manager lacks access.");
+                  "The employee was not found, is inactive, or the guard lacks access.");
         },
         token_hash, employee_id, qr_hash);
 }
@@ -848,7 +848,7 @@ void register_attendance_routes() {
             decide_manager_attendance(request, std::move(callback));
         }, {drogon::Patch});
     drogon::app().registerHandler(
-        "/api/v1/manager/employee-qr",
+        "/api/v1/guard/employee-qr",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             issue_employee_qr(request, std::move(callback));
         }, {drogon::Post});
