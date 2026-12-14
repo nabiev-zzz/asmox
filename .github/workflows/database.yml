@@ -77,6 +77,7 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/026_guard_only_qr_scanning.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/027_guard_qr_revocation.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/028_restaurant_directory.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/029_owner_role_invitations.sql
 
       - name: Confirm adjustment migration is included
         run: grep -q 'attendance_adjustments_restaurant_id_id_uq' database/migrations/023_attendance_adjustment_integrity.sql
@@ -103,6 +104,7 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/016_manager_attendance_decisions.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/017_attendance_adjustment_integrity.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/018_restaurant_directory_smoke.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/019_owner_role_invitations_smoke.sql
 
       - name: Build ASMOX HTTP API for end-to-end tests
         run: |
