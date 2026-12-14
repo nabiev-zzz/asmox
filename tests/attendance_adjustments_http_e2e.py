@@ -169,7 +169,8 @@ def main():
                 "restaurant_name": "E2E Owner Restaurant",
                 "email": "owner-signup@asmox.test",
                 "phone": "+998991234567",
-                "password": "OwnerSignupPassword123!"
+                "password": "OwnerSignupPassword123!",
+                "role": "manager"
             }
         )
         expect(status, 201, body, "Restaurant owner can create a restaurant account")
@@ -190,7 +191,8 @@ def main():
                 "email": "employee-signup@asmox.test",
                 "phone": "+998991234568",
                 "password": "EmployeeSignupPassword123!",
-                "restaurant_id": RESTAURANT
+                "restaurant_id": RESTAURANT,
+                "role": "guard"
             }
         )
         expect(status, 201, body, "Employee can self-register at a selected restaurant")
@@ -201,6 +203,14 @@ def main():
         expect(status, 200, employee_me, "Self-registered employee receives an authenticated session")
         check(employee_me["membership"]["role"] == "employee",
               "Employee session is linked to the selected restaurant as employee")
+        status, profile = request(
+            "POST", "/api/v1/me/position-profiles", employee_signup_token,
+            {"position_code": "runner", "profile_data": {}}
+        )
+        expect(status, 201, profile, "New employee can submit the initial Runner job profile")
+        check(profile["status"] == "pending",
+              "Runner job profile waits for manager approval")
+
         self_employee_count = query_scalar(
             "SELECT count(*) FROM employees e "
             "JOIN restaurant_memberships rm ON rm.id=e.membership_id "
