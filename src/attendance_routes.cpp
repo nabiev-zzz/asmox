@@ -217,7 +217,7 @@ void resolve_attendance_scan(const drogon::HttpRequestPtr &request,
         " WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
         " AND s.expires_at > clock_timestamp() AND u.is_active = true "
         " AND rm.is_active = true AND r.is_active = true "
-        " AND rm.role IN ('owner', 'manager', 'guard')"
+        " AND rm.role = 'guard'"
         "), issued AS MATERIALIZED ("
         " SELECT x.* FROM actor a CROSS JOIN LATERAL "
         " issue_attendance_scan_challenge(a.restaurant_id, a.membership_id, "
