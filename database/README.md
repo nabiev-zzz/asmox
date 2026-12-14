@@ -26,6 +26,14 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 20. `020_attendance_respects_off_days.sql`
 21. `021_manager_attendance_decisions.sql`
 22. `022_allow_qr_clockout_transition.sql`
+23. `023_attendance_adjustment_integrity.sql`
+24. `024_apply_attendance_adjustments.sql`
+25. `025_guard_only_qr_management.sql`
+26. `026_guard_only_qr_scanning.sql`
+27. `027_guard_qr_revocation.sql`
+28. `028_restaurant_directory.sql`
+29. `029_owner_role_invitations.sql`
+30. `030_guard_daily_report_archive.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
