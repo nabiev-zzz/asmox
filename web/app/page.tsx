@@ -600,22 +600,15 @@ export default function HomePage() {
                   <button className="primary full" disabled={busy || (!ownerForm.phone.trim() && !ownerForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Manager akkauntini yaratish"} <span>→</span></button>
                 </form>
               ) : (
-                <form onSubmit={handleEmployeeRegistration}>
-                  <h2>Ishchi akkauntini yarating</h2>
-                  <p className="muted">Restoranni tanlang va shaxsiy kabinetingizni yarating.</p>
-                  <label>Ism va familiya<input autoComplete="name" value={selfEmployeeForm.full_name} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
-                  <label>Restoranni qidiring<input value={restaurantSearch} onChange={e => setRestaurantSearch(e.target.value)} placeholder="Restoran nomini yozing…" autoComplete="off" /></label>
-                  <label>Restoran<select value={selfEmployeeForm.restaurant_id} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, restaurant_id: e.target.value })} required><option value="">Restoranni tanlang</option>{publicRestaurants.map(r => <option key={r.restaurant_id} value={r.restaurant_id}>{r.name}{r.district ? ` · ${r.district}` : r.region ? ` · ${r.region}` : ""}{!r.is_claimed ? " · Egasi tasdiqlanmagan" : ""}</option>)}</select></label>
-                  <p className="muted small">{restaurantLoading ? "Qidirilmoqda…" : publicRestaurants.length ? `${publicRestaurants.length} ta natija topildi` : "Mos restoran topilmadi. Restoran nomini tekshiring."}</p>
-                  <p className="muted small">Manba: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap ishtirokchilari</a>. Katalogdagi qamrov xarita ma’lumotlariga bog‘liq.</p>
-                  <label>Telefon<input autoComplete="tel" type="tel" value={selfEmployeeForm.phone} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
-                  <label>Email<input autoComplete="email" type="email" value={selfEmployeeForm.email} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, email: e.target.value })} placeholder="name@example.com" /></label>
-                  <label>Parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={selfEmployeeForm.password} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
-                  <p className="muted small">Telefon yoki emaildan kamida bittasini kiriting. Dastlab Runner lavozimi Manager tasdig‘iga yuboriladi.</p>
+                <div className="auth-invitation-notice">
+                  <h2>Ishchi akkauntini faollashtirish</h2>
+                  <p className="muted">Xavfsizlik uchun ishchi o‘zi mustaqil akkaunt ocholmaydi. Avval Manager sizni xodim sifatida tizimga qo‘shishi va shaxsiy taklifnoma yuborishi kerak.</p>
+                  <p className="muted">Taklifnoma havolasi orqali akkauntingizni faollashtiring. Manager bergan login ma’lumotlari bilan esa faqat <b>Kirish → Ishchi</b> bo‘limidan kiring.</p>
                   {error && <div className="alert error">{error}</div>}
                   {notice && <div className="alert success">{notice}</div>}
-                  <button className="primary full" disabled={busy || publicRestaurants.length === 0 || !selfEmployeeForm.restaurant_id || (!selfEmployeeForm.phone.trim() && !selfEmployeeForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Ishchi bo‘lib ro‘yxatdan o‘tish"} <span>→</span></button>
-                </form>
+                  <button type="button" className="secondary full" onClick={() => { setAuthMode("login"); setLoginRole("employee"); setError(""); setNotice(""); }}>Ishchi sifatida kirish</button>
+                </div>
+
               )}
             </>
           )}
