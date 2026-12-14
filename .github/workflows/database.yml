@@ -47,6 +47,8 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/005_employee_position_profiles.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/006_daily_manager_assignments.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/007_work_area_multi_staff.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/008_daily_employee_off_status.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/009_daily_employee_status_immutable.sql
 
       - name: Run database smoke tests
         env:
@@ -59,3 +61,4 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/005_employee_position_profiles_smoke.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/006_daily_manager_assignments_smoke.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/007_work_area_multi_staff_smoke.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/008_daily_employee_off_status_smoke.sql
