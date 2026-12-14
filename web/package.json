@@ -11,7 +11,9 @@
   "dependencies": {
     "next": "15.5.18",
     "react": "19.1.7",
-    "react-dom": "19.1.7"
+    "react-dom": "19.1.7",
+    "qrcode.react": "^4.2.0",
+    "html5-qrcode": "^2.3.8"
   },
   "devDependencies": {
     "@types/node": "22.15.30",
