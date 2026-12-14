@@ -8,6 +8,8 @@ DECLARE
     r_id uuid;
     u_id uuid;
     guard_id uuid;
+    manager_user_id uuid;
+    manager_id uuid;
     e_id uuid;
     qr_id uuid;
     issued record;
@@ -22,6 +24,19 @@ BEGIN
         RETURNING id INTO u_id;
     INSERT INTO restaurant_memberships(restaurant_id, user_id, role)
         VALUES (r_id, u_id, 'guard') RETURNING id INTO guard_id;
+    INSERT INTO users(display_name, phone)
+        VALUES ('Atomic Scan Manager', '+998900000089')
+        RETURNING id INTO manager_user_id;
+    INSERT INTO restaurant_memberships(restaurant_id, user_id, role)
+        VALUES (r_id, manager_user_id, 'manager') RETURNING id INTO manager_id;
+    BEGIN
+        PERFORM * FROM issue_attendance_scan_challenge(
+            r_id, manager_id, repeat('f', 64), repeat('a', 64), repeat('9', 64)
+        );
+        RAISE EXCEPTION 'TEST FAILED: manager was allowed to scan employee QR';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
     INSERT INTO employees(restaurant_id, employee_code, full_name)
         VALUES (r_id, 'AT-001', 'Atomic Scan Employee') RETURNING id INTO e_id;
     INSERT INTO employee_credentials(
