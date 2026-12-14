@@ -98,6 +98,57 @@ void get_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callback
         token_hash, work_date);
 }
 
+
+void change_roster_state(const drogon::HttpRequestPtr &request, Callback &&callback,
+                         const std::string &target_status) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer.has_value()) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string work_date = request->getParameter("work_date");
+    if (work_date.size() != 10 || work_date[4] != '-' || work_date[7] != '-') {
+        send_error(callback, drogon::k400BadRequest, "INVALID_WORK_DATE", "work_date query parameter must use YYYY-MM-DD.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    const std::string sql = target_status == "published"
+        ? "UPDATE daily_rosters dr SET status = 'published', published_by = rm.id, published_at = now(), updated_by = rm.id, updated_at = now() "
+          "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+          "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+          "JOIN restaurants r ON r.id = s.restaurant_id "
+          "WHERE dr.restaurant_id = s.restaurant_id AND dr.work_date = $2::date AND dr.status = 'draft' "
+          "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+          "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+          "AND rm.role IN ('owner', 'manager') RETURNING dr.id::text, dr.status"
+        : "UPDATE daily_rosters dr SET status = 'closed', updated_by = rm.id, updated_at = now() "
+          "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+          "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+          "JOIN restaurants r ON r.id = s.restaurant_id "
+          "WHERE dr.restaurant_id = s.restaurant_id AND dr.work_date = $2::date AND dr.status = 'published' "
+          "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+          "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+          "AND rm.role IN ('owner', 'manager') RETURNING dr.id::text, dr.status";
+    drogon::app().getDbClient()->execSqlAsync(
+        sql,
+        [shared_callback, target_status](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k409Conflict, "ROSTER_STATE_CONFLICT",
+                           "The roster is missing, the session is not authorized, or the roster is not in the required state.");
+                return;
+            }
+            Json::Value result;
+            result["roster_id"] = rows[0]["id"].as<std::string>();
+            result["status"] = target_status;
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k400BadRequest, "INVALID_WORK_DATE", "The work_date is not a valid calendar date.");
+        },
+        token_hash, work_date);
+}
+
 void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback) {
     const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
     if (!bearer.has_value()) {
@@ -155,6 +206,14 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 }
 void register_manager_routes() {
+    drogon::app().registerHandler("/api/v1/manager/daily-roster/publish",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            change_roster_state(request, std::move(callback), "published");
+        }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/manager/daily-roster/close",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            change_roster_state(request, std::move(callback), "closed");
+        }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/manager/daily-roster",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             get_daily_roster(request, std::move(callback));
