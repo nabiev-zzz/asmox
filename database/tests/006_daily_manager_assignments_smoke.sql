@@ -86,10 +86,10 @@ BEGIN
 
     INSERT INTO daily_position_assignments(
         restaurant_id, roster_id, employee_id, position_profile_id,
-        position_code, work_area_id, position_number, assigned_by
+        position_code, work_area_id, assigned_by
     ) VALUES (
         v_restaurant_id, v_roster_id, v_employee_id, v_profile_id,
-        'waiter', v_area_id, 1, v_manager_membership_id
+        'waiter', v_area_id, v_manager_membership_id
     ) RETURNING id INTO v_assignment_id;
 
     SELECT count(*) INTO v_history_count
