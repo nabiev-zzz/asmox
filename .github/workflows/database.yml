@@ -57,6 +57,7 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/015_work_area_catalog_guards.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/016_employee_position_profile_history.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/017_reapply_rejected_position_profile.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/018_employee_invitations.sql
 
       - name: Run database smoke tests
         env:
@@ -74,3 +75,4 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/010_atomic_daily_roster_assignments_smoke.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/011_work_area_catalog_smoke.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/012_employee_position_profile_history_smoke.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/013_employee_invitations_smoke.sql
