@@ -90,6 +90,19 @@ BEGIN
            AND credential_type = 'qr_token' AND revoked_at IS NULL) <> 1 THEN
         RAISE EXCEPTION 'Expected exactly one active QR token';
     END IF;
+
+    BEGIN
+        PERFORM revoke_employee_qr_credential(v_restaurant, v_owner_membership, v_qr_two);
+        RAISE EXCEPTION 'Owner/manager must not revoke employee QR credentials';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+    IF revoke_employee_qr_credential(v_restaurant, v_guard_membership, v_qr_two) <> v_qr_two THEN
+        RAISE EXCEPTION 'Guard QR revocation returned the wrong credential';
+    END IF;
+    IF EXISTS (SELECT 1 FROM employee_credentials WHERE id = v_qr_two AND revoked_at IS NULL) THEN
+        RAISE EXCEPTION 'Guard revocation did not deactivate the QR credential';
+    END IF;
 END;
 $test$;
 ROLLBACK;
