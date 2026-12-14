@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live HTTP integration tests for attendance correction endpoints.
+"""Live HTTP integration tests for QR attendance, PIN checks, manager review and corrections.
 
 Uses only Python's standard library. The test database must already have all
 ASMOX migrations applied and be disposable.
