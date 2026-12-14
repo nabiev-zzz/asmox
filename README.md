@@ -23,13 +23,13 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Repository status
 
-The repository contains the C++ backend scaffold, PostgreSQL schema, one-time scan-challenge workflow, and credential security primitives. PostgreSQL 16 CI validates the schema and atomic attendance workflow. C++ CI compiles and tests attendance state rules, cryptographically random QR token generation, SHA-256 token digests, and Argon2id PIN hashing/verification.
+The repository contains the C++ backend scaffold, PostgreSQL schema, one-time scan-challenge workflow, revocable opaque authentication-session schema, and credential security primitives. PostgreSQL 16 CI validates the schema, atomic attendance workflow, and authentication sessions. C++ CI compiles and tests attendance state rules, cryptographically random QR/session token generation, SHA-256 token digests, and Argon2id password/PIN hashing and verification.
 
 The HTTP server now has:
 - `GET /health`: lightweight process liveness check.
 - `GET /ready`: asynchronous PostgreSQL connectivity check (`SELECT 1`); returns HTTP 200 when ready and HTTP 503 when the database is unavailable.
 
-Authentication, protected attendance HTTP endpoints, and payroll calculations are not implemented yet. Do not expose database access to clients.
+Authentication session storage and password/token security primitives are implemented, but login/logout HTTP handlers, request authentication middleware, protected attendance endpoints, and payroll calculations are not implemented yet. Do not expose database access to clients.
 
 ## Database configuration
 
