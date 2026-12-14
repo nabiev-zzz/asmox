@@ -21,6 +21,152 @@ void send_error(const Callback &callback, drogon::HttpStatusCode status, const c
     callback(make_response(body, status));
 }
 
+
+bool valid_work_area_code(const std::string &code) {
+    if (code.empty() || code.size() > 50) return false;
+    for (const unsigned char ch : code) {
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) return false;
+    }
+    return true;
+}
+
+void list_work_areas(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const bool include_inactive = request->getParameter("include_inactive") == "true";
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT COALESCE(jsonb_agg(jsonb_build_object('id', wa.id::text, 'code', wa.code, "
+        "'name', wa.display_name, 'is_active', wa.is_active, 'sort_order', wa.sort_order) "
+        "ORDER BY wa.sort_order, wa.display_name), '[]'::jsonb)::text AS work_areas "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "LEFT JOIN restaurant_work_areas wa ON wa.restaurant_id = s.restaurant_id "
+        "AND ($2::boolean OR wa.is_active = true) "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager') GROUP BY s.restaurant_id",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                return;
+            }
+            Json::Value result;
+            Json::Reader reader;
+            reader.parse(rows[0]["work_areas"].as<std::string>(), result["work_areas"]);
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k500InternalServerError, "WORK_AREAS_UNAVAILABLE", "Work areas could not be loaded.");
+        },
+        token_hash, include_inactive);
+}
+
+void create_work_area(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("code") || !(*body)["code"].isString() ||
+        !body->isMember("name") || !(*body)["name"].isString()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST", "code and name are required.");
+        return;
+    }
+    const std::string code = (*body)["code"].asString();
+    const std::string name = (*body)["name"].asString();
+    if (!valid_work_area_code(code) || name.empty() || name.size() > 100) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_WORK_AREA", "code must use lowercase letters, digits, hyphens or underscores; name must be 1–100 characters.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "INSERT INTO restaurant_work_areas(restaurant_id, code, display_name, created_by, updated_by) "
+        "SELECT s.restaurant_id, $2, $3, rm.id, rm.id FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager') "
+        "RETURNING id::text, code, display_name, is_active",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                return;
+            }
+            Json::Value result;
+            result["id"] = rows[0]["id"].as<std::string>();
+            result["code"] = rows[0]["code"].as<std::string>();
+            result["name"] = rows[0]["display_name"].as<std::string>();
+            result["is_active"] = rows[0]["is_active"].as<bool>();
+            (*shared_callback)(make_response(result, drogon::k201Created));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k409Conflict, "WORK_AREA_CODE_CONFLICT", "The work area could not be created; its code may already exist in this restaurant.");
+        },
+        token_hash, code, name);
+}
+
+void update_work_area(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("work_area_id") ||
+        !(*body)["work_area_id"].isString() || !body->isMember("name") ||
+        !(*body)["name"].isString() || !body->isMember("is_active") ||
+        !(*body)["is_active"].isBool()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST", "work_area_id, name and is_active are required.");
+        return;
+    }
+    const std::string id = (*body)["work_area_id"].asString();
+    const std::string name = (*body)["name"].asString();
+    const bool is_active = (*body)["is_active"].asBool();
+    if (name.empty() || name.size() > 100) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_WORK_AREA_NAME", "name must be 1–100 characters.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "UPDATE restaurant_work_areas wa SET display_name = $3, is_active = $4, "
+        "updated_by = rm.id, updated_at = now() "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "WHERE wa.restaurant_id = s.restaurant_id AND wa.id = $2::uuid "
+        "AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager') "
+        "RETURNING wa.id::text, wa.code, wa.display_name, wa.is_active",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k404NotFound, "WORK_AREA_NOT_FOUND", "Work area not found in the selected restaurant or access denied.");
+                return;
+            }
+            Json::Value result;
+            result["id"] = rows[0]["id"].as<std::string>();
+            result["code"] = rows[0]["code"].as<std::string>();
+            result["name"] = rows[0]["display_name"].as<std::string>();
+            result["is_active"] = rows[0]["is_active"].as<bool>();
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k400BadRequest, "INVALID_WORK_AREA_ID", "The work_area_id is invalid.");
+        },
+        token_hash, id, name, is_active);
+}
+
 void get_daily_roster(const drogon::HttpRequestPtr &request, Callback &&callback) {
     const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
     if (!bearer.has_value()) {
@@ -275,6 +421,19 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 }
 void register_manager_routes() {
+    drogon::app().registerHandler("/api/v1/manager/work-areas",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            list_work_areas(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/manager/work-areas",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            create_work_area(request, std::move(callback));
+        }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/manager/work-areas",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            update_work_area(request, std::move(callback));
+        }, {drogon::Patch});
+
     drogon::app().registerHandler("/api/v1/manager/daily-roster",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             save_daily_roster(request, std::move(callback));
