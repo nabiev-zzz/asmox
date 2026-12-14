@@ -339,6 +339,12 @@ def main():
             MANAGER_TOKEN
         )
         expect(status, 200, body, "Manager daily report remains available after approval")
+        check(body["summary"]["approved"] >= 1,
+              "Manager daily summary counts the approved attendance session")
+        check(any(x["session_id"] == qr_session_id and x["status"] == "approved"
+                  for x in body["sessions"]),
+              "Manager report reflects the final approved status")
+
         credential_id = query_scalar(
             f"SELECT id::text FROM employee_credentials WHERE restaurant_id='{RESTAURANT}' "
             f"AND employee_id='{EMPLOYEE_ID}' AND credential_type='qr_token' "
@@ -356,11 +362,6 @@ def main():
         )
         expect(status, 403, body, "A revoked QR token cannot start another attendance scan")
 
-        check(body["summary"]["approved"] >= 1,
-              "Manager daily summary counts the approved attendance session")
-        check(any(x["session_id"] == qr_session_id and x["status"] == "approved"
-                  for x in body["sessions"]),
-              "Manager report reflects the final approved status")
 
         status, body = request("GET", "/api/v1/manager/attendance-adjustments")
         expect(status, 401, body, "Missing bearer token is rejected")
