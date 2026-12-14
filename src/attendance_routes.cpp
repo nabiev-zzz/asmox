@@ -423,9 +423,191 @@ void get_my_attendance(const drogon::HttpRequestPtr &request,
 }
 
 
+
+bool is_work_date(const std::string &value) {
+    if (value.size() != 10 || value[4] != '-' || value[7] != '-') return false;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        if (i == 4 || i == 7) continue;
+        if (value[i] < '0' || value[i] > '9') return false;
+    }
+    return true;
+}
+
+void get_manager_attendance(const drogon::HttpRequestPtr &request,
+                            Callback &&callback) {
+    std::string bearer;
+    if (!read_bearer(request, bearer)) {
+        error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+              "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string work_date = request->getParameter("work_date");
+    if (!is_work_date(work_date)) {
+        error(callback, drogon::k400BadRequest, "INVALID_WORK_DATE",
+              "work_date must use YYYY-MM-DD.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "WITH actor AS MATERIALIZED ("
+        " SELECT s.restaurant_id, s.membership_id, r.timezone "
+        " FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        " JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        "  AND rm.restaurant_id = s.restaurant_id "
+        " JOIN restaurants r ON r.id = s.restaurant_id "
+        " WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        " AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        " AND rm.is_active = true AND r.is_active = true "
+        " AND rm.role IN ('owner', 'manager')"
+        ") "
+        "SELECT $2::date::text AS work_date, "
+        "jsonb_build_object("
+        " 'present', count(a.id), "
+        " 'working_now', count(a.id) FILTER (WHERE a.clock_out_at IS NULL), "
+        " 'awaiting_approval', count(a.id) FILTER (WHERE a.status = 'pending_approval'), "
+        " 'needs_review', count(a.id) FILTER (WHERE a.status = 'needs_review'), "
+        " 'approved', count(a.id) FILTER (WHERE a.status = 'approved'), "
+        " 'rejected', count(a.id) FILTER (WHERE a.status = 'rejected')"
+        ")::text AS summary, "
+        "COALESCE(jsonb_agg(jsonb_build_object("
+        " 'session_id', a.id::text, "
+        " 'employee', jsonb_build_object('id', e.id::text, "
+        "   'employee_code', e.employee_code, 'full_name', e.full_name, 'phone', e.phone), "
+        " 'day_status', COALESCE(des.status, 'active'), "
+        " 'clock_in_at', a.clock_in_at, 'clock_out_at', a.clock_out_at, "
+        " 'clock_in_method', a.clock_in_method, 'clock_out_method', a.clock_out_method, "
+        " 'status', a.status, "
+        " 'elapsed_seconds', floor(extract(epoch FROM "
+        "   (COALESCE(a.clock_out_at, clock_timestamp()) - a.clock_in_at)))::bigint, "
+        " 'events', COALESCE((SELECT jsonb_agg(jsonb_build_object("
+        "   'event_type', ev.event_type, 'occurred_at', ev.occurred_at, 'method', ev.method) "
+        "   ORDER BY ev.occurred_at) FROM attendance_events ev "
+        "   WHERE ev.restaurant_id = a.restaurant_id AND ev.session_id = a.id), '[]'::jsonb), "
+        " 'decision', (SELECT jsonb_build_object('decision', d.decision, "
+        "   'note', d.note, 'decided_at', d.decided_at, 'manager_name', du.display_name) "
+        "   FROM attendance_session_decisions d "
+        "   JOIN restaurant_memberships drm ON drm.restaurant_id = d.restaurant_id "
+        "    AND drm.id = d.actor_membership_id "
+        "   JOIN users du ON du.id = drm.user_id "
+        "   WHERE d.restaurant_id = a.restaurant_id AND d.session_id = a.id)"
+        ") ORDER BY a.clock_in_at DESC) FILTER (WHERE a.id IS NOT NULL), "
+        "'[]'::jsonb)::text AS sessions "
+        "FROM actor x "
+        "LEFT JOIN attendance_sessions a ON a.restaurant_id = x.restaurant_id "
+        " AND a.clock_in_at >= ($2::date::timestamp AT TIME ZONE x.timezone) "
+        " AND a.clock_in_at < (($2::date + 1)::timestamp AT TIME ZONE x.timezone) "
+        "LEFT JOIN employees e ON e.restaurant_id = a.restaurant_id AND e.id = a.employee_id "
+        "LEFT JOIN daily_rosters dr ON dr.restaurant_id = x.restaurant_id AND dr.work_date = $2::date "
+        "LEFT JOIN daily_employee_statuses des ON des.restaurant_id = x.restaurant_id "
+        " AND des.roster_id = dr.id AND des.employee_id = a.employee_id",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                error(*cb, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED",
+                      "An active owner or manager session is required.");
+                return;
+            }
+            Json::Value result;
+            result["work_date"] = rows[0]["work_date"].as<std::string>();
+            Json::Reader reader;
+            reader.parse(rows[0]["summary"].as<std::string>(), result["summary"]);
+            reader.parse(rows[0]["sessions"].as<std::string>(), result["sessions"]);
+            (*cb)(response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            error(*cb, drogon::k400BadRequest, "ATTENDANCE_REPORT_UNAVAILABLE",
+                  "The selected date is invalid or the attendance report could not be loaded.");
+        },
+        token_hash, work_date);
+}
+
+void decide_manager_attendance(const drogon::HttpRequestPtr &request,
+                               Callback &&callback) {
+    std::string bearer;
+    if (!read_bearer(request, bearer)) {
+        error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+              "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("session_id") ||
+        !(*body)["session_id"].isString() || !body->isMember("decision") ||
+        !(*body)["decision"].isString()) {
+        error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+              "session_id and decision are required.");
+        return;
+    }
+    const std::string session_id = (*body)["session_id"].asString();
+    const std::string requested_decision = (*body)["decision"].asString();
+    std::string decision;
+    if (requested_decision == "approve") decision = "approved";
+    else if (requested_decision == "reject") decision = "rejected";
+    else {
+        error(callback, drogon::k400BadRequest, "INVALID_DECISION",
+              "decision must be approve or reject.");
+        return;
+    }
+    std::string note;
+    if (body->isMember("note") && !(*body)["note"].isNull()) {
+        if (!(*body)["note"].isString()) {
+            error(callback, drogon::k400BadRequest, "INVALID_NOTE", "note must be a string.");
+            return;
+        }
+        note = (*body)["note"].asString();
+    }
+    if ((decision == "rejected" && note.size() < 3) || note.size() > 1000) {
+        error(callback, drogon::k400BadRequest, "INVALID_NOTE",
+              "A rejection reason must contain at least 3 characters; notes may not exceed 1000 characters.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT result.decided_session_id::text AS session_id, "
+        "result.resulting_status, result.decided_at::text AS decided_at "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        " AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "CROSS JOIN LATERAL decide_attendance_session("
+        "s.restaurant_id, s.membership_id, $2::uuid, $3::text, NULLIF($4, '')) result "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        "AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager')",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                error(*cb, drogon::k409Conflict, "ATTENDANCE_DECISION_CONFLICT",
+                      "The session is not awaiting approval, does not belong to this restaurant, or access is not authorized.");
+                return;
+            }
+            Json::Value result;
+            result["session_id"] = rows[0]["session_id"].as<std::string>();
+            result["status"] = rows[0]["resulting_status"].as<std::string>();
+            result["decided_at"] = rows[0]["decided_at"].as<std::string>();
+            (*cb)(response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            error(*cb, drogon::k409Conflict, "ATTENDANCE_DECISION_REJECTED",
+                  "The attendance decision could not be recorded. Check the session state and rejection reason.");
+        },
+        token_hash, session_id, decision, note);
+}
+
+
 }  // namespace
 
 void register_attendance_routes() {
+    drogon::app().registerHandler(
+        "/api/v1/manager/attendance",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            get_manager_attendance(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler(
+        "/api/v1/manager/attendance/decision",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            decide_manager_attendance(request, std::move(callback));
+        }, {drogon::Patch});
     drogon::app().registerHandler(
         "/api/v1/manager/employee-qr",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
