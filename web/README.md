@@ -26,3 +26,7 @@ The frontend proxies API calls through a Next.js route handler. The opaque sessi
 - Login and restaurant selection use the existing opaque-session API.
 
 The UI only renders values returned by the API. Payroll totals, full employee directory, camera-based QR scanning, roster assignment editing, password recovery and SMS delivery are not represented as completed features until their backend/API workflows are implemented.
+
+## Production deployment
+
+The production Netlify site uses `ASMOX_API_URL=https://asmoxx-api.onrender.com` to proxy requests to the ASMOXX API. Keep PostgreSQL credentials only in the backend host environment; never add them to frontend variables or source files.
