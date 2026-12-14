@@ -12,6 +12,7 @@ RUN apt-get update \
        libjsoncpp-dev \
        libpq-dev \
        libssl-dev \
+       libsqlite3-dev \
        zlib1g-dev \
        libmariadb-dev \
        libbrotli-dev \
