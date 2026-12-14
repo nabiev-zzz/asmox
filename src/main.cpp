@@ -1,4 +1,5 @@
 #include "asmox/auth_routes.h"
+#include "asmox/manager_routes.h"
 
 #include <drogon/drogon.h>
 #include <drogon/orm/DbClient.h>
@@ -74,6 +75,7 @@ int main() {
     }
 
     asmox::http::register_auth_routes();
+    asmox::http::register_manager_routes();
 
     drogon::app()
         .addListener("0.0.0.0", 8080)
