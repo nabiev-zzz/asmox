@@ -30,6 +30,141 @@ bool valid_work_area_code(const std::string &code) {
     return true;
 }
 
+
+bool valid_employee_code(const std::string &code) {
+    if (code.empty() || code.size() > 40) return false;
+    for (const unsigned char ch : code) {
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+              (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) return false;
+    }
+    return true;
+}
+
+bool valid_employee_phone(const std::string &phone) {
+    if (phone.size() < 7 || phone.size() > 20) return false;
+    for (std::size_t i = 0; i < phone.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(phone[i]);
+        if (ch == '+' && i == 0) continue;
+        if (ch < '0' || ch > '9') return false;
+    }
+    return phone.back() >= '0' && phone.back() <= '9';
+}
+
+void create_employee_invitation(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("employee_code") ||
+        !(*body)["employee_code"].isString() || !body->isMember("full_name") ||
+        !(*body)["full_name"].isString() || !body->isMember("phone") ||
+        !(*body)["phone"].isString()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST", "employee_code, full_name and phone are required.");
+        return;
+    }
+    const std::string employee_code = (*body)["employee_code"].asString();
+    const std::string full_name = (*body)["full_name"].asString();
+    const std::string phone = (*body)["phone"].asString();
+    if (!valid_employee_code(employee_code) || full_name.empty() ||
+        full_name.size() > 160 || full_name.find_first_not_of(" \t\r\n") == std::string::npos ||
+        !valid_employee_phone(phone)) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_EMPLOYEE_DATA",
+                   "employee_code must be 1–40 letters, digits, hyphens or underscores; full_name must be 1–160 characters; phone must contain 7–20 digits and an optional leading plus.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    const std::string raw_invitation_token = security::generate_session_token();
+    const std::string invitation_hash = security::sha256_hex(raw_invitation_token);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "WITH actor AS MATERIALIZED ("
+        " SELECT s.restaurant_id, rm.id AS membership_id "
+        " FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        " JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        " JOIN restaurants r ON r.id = s.restaurant_id "
+        " WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        " AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        " AND rm.role IN ('owner', 'manager')"
+        "), created_employee AS ("
+        " INSERT INTO employees(restaurant_id, employee_code, full_name, phone, hired_at) "
+        " SELECT a.restaurant_id, $2, $3, $4, CURRENT_DATE FROM actor a "
+        " WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.phone = $4) "
+        " RETURNING id, restaurant_id, employee_code, full_name, phone"
+        "), created_invitation AS ("
+        " INSERT INTO employee_invitations(restaurant_id, employee_id, invited_by, phone, token_hash, expires_at) "
+        " SELECT e.restaurant_id, e.id, a.membership_id, e.phone, $5, clock_timestamp() + interval '7 days' "
+        " FROM created_employee e CROSS JOIN actor a "
+        " RETURNING id, employee_id, expires_at"
+        ") SELECT e.id::text AS employee_id, e.employee_code, e.full_name, e.phone, "
+        "i.id::text AS invitation_id, i.expires_at::text AS expires_at "
+        "FROM created_employee e JOIN created_invitation i ON i.employee_id = e.id",
+        [shared_callback, raw_invitation_token](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "EMPLOYEE_INVITATION_NOT_CREATED",
+                           "An active owner/manager session is required; the phone may already belong to an account.");
+                return;
+            }
+            Json::Value result;
+            result["employee"]["id"] = rows[0]["employee_id"].as<std::string>();
+            result["employee"]["employee_code"] = rows[0]["employee_code"].as<std::string>();
+            result["employee"]["full_name"] = rows[0]["full_name"].as<std::string>();
+            result["employee"]["phone"] = rows[0]["phone"].as<std::string>();
+            result["invitation"]["id"] = rows[0]["invitation_id"].as<std::string>();
+            result["invitation"]["token"] = raw_invitation_token;
+            result["invitation"]["expires_at"] = rows[0]["expires_at"].as<std::string>();
+            result["invitation"]["delivery"] = "manual_secure_sharing";
+            (*shared_callback)(make_response(result, drogon::k201Created));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k409Conflict, "EMPLOYEE_OR_INVITATION_CONFLICT",
+                       "Employee code or phone is already in use, or an open invitation already exists.");
+        },
+        token_hash, employee_code, full_name, phone, invitation_hash);
+}
+
+void list_employee_invitations(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED", "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto shared_callback = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT COALESCE(jsonb_agg(jsonb_build_object("
+        "'invitation_id', i.id::text, 'employee_id', e.id::text, "
+        "'employee_code', e.employee_code, 'full_name', e.full_name, 'phone', i.phone, "
+        "'created_at', i.created_at, 'expires_at', i.expires_at, "
+        "'status', CASE WHEN i.accepted_at IS NOT NULL THEN 'accepted' "
+        "WHEN i.revoked_at IS NOT NULL THEN 'revoked' "
+        "WHEN i.expires_at <= now() THEN 'expired' ELSE 'pending' END) "
+        "ORDER BY i.created_at DESC) FILTER (WHERE i.id IS NOT NULL), '[]'::jsonb)::text AS invitations "
+        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "LEFT JOIN employee_invitations i ON i.restaurant_id = s.restaurant_id "
+        "LEFT JOIN employees e ON e.restaurant_id = i.restaurant_id AND e.id = i.employee_id "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() "
+        "AND u.is_active = true AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role IN ('owner', 'manager') GROUP BY s.restaurant_id",
+        [shared_callback](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*shared_callback, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED", "An active owner or manager session is required.");
+                return;
+            }
+            Json::Value result;
+            Json::Reader reader;
+            reader.parse(rows[0]["invitations"].as<std::string>(), result["invitations"]);
+            (*shared_callback)(make_response(result, drogon::k200OK));
+        },
+        [shared_callback](const std::exception_ptr &) {
+            send_error(*shared_callback, drogon::k500InternalServerError, "EMPLOYEE_INVITATIONS_UNAVAILABLE", "Employee invitations could not be loaded.");
+        },
+        token_hash);
+}
+
 void list_work_areas(const drogon::HttpRequestPtr &request, Callback &&callback) {
     const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
     if (!bearer) {
@@ -632,6 +767,15 @@ void set_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback
 }
 }
 void register_manager_routes() {
+    drogon::app().registerHandler("/api/v1/manager/employees",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            create_employee_invitation(request, std::move(callback));
+        }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/manager/employee-invitations",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            list_employee_invitations(request, std::move(callback));
+        }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/me/position-profiles",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             list_my_position_profiles(request, std::move(callback));
