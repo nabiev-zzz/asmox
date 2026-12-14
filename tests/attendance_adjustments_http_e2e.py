@@ -200,6 +200,110 @@ def main():
               "New owner session resolves to the owner profile")
 
         status, body = request(
+            "POST", "/api/v1/owner/role-invitations", MANAGER_TOKEN,
+            {"phone": "+998991234569", "role": "manager"}
+        )
+        expect(status, 403, body, "Manager cannot appoint another manager or guard")
+        status, body = request("GET", "/api/v1/owner/role-invitations", MANAGER_TOKEN)
+        expect(status, 403, body, "Manager cannot view owner-only role invitations")
+
+        status, body = request(
+            "POST", "/api/v1/owner/role-invitations", owner_token,
+            {"phone": "+998991234569", "role": "owner"}
+        )
+        expect(status, 400, body, "Owner cannot create a public Owner role invitation")
+
+        status, manager_invite = request(
+            "POST", "/api/v1/owner/role-invitations", owner_token,
+            {"phone": "+998991234569", "role": "manager"}
+        )
+        expect(status, 201, manager_invite, "Owner can invite a Manager")
+        manager_invite_token = manager_invite["invitation"]["token"]
+        check(len(manager_invite_token) == 64 and manager_invite["invitation"]["role"] == "manager",
+              "Manager invitation contains a one-time secret and server-assigned role")
+
+        status, invite_list = request("GET", "/api/v1/owner/role-invitations", owner_token)
+        expect(status, 200, invite_list, "Owner can view appointed staff and role invitations")
+        check(any(x["phone"] == "+998991234569" and x["status"] == "pending"
+                  for x in invite_list["invitations"]),
+              "New Manager invitation appears as pending for its owner")
+
+        status, accepted_manager = request(
+            "POST", "/api/v1/auth/accept-role-invitation",
+            payload={
+                "token": manager_invite_token,
+                "full_name": "E2E Invited Manager",
+                "password": "InvitedManagerPassword123!",
+                "role": "guard"
+            }
+        )
+        expect(status, 201, accepted_manager, "Invited Manager can securely accept the one-time invitation")
+        invited_manager_token = accepted_manager["access_token"]
+        check(accepted_manager["memberships"][0]["role"] == "manager",
+              "Invitation role is fixed by the owner; client cannot change Manager to Guard")
+        status, invited_manager_me = request("GET", "/api/v1/me", invited_manager_token)
+        expect(status, 200, invited_manager_me, "Invited Manager receives an authenticated session")
+        check(invited_manager_me["membership"]["role"] == "manager",
+              "Invited Manager session resolves to Manager profile")
+        status, body = request(
+            "POST", "/api/v1/auth/accept-role-invitation",
+            payload={"token": manager_invite_token, "full_name": "Replay", "password": "ReplayPassword123!"}
+        )
+        expect(status, 409, body, "A role invitation cannot be accepted twice")
+
+        status, guard_invite = request(
+            "POST", "/api/v1/owner/role-invitations", owner_token,
+            {"phone": "+998991234570", "role": "guard"}
+        )
+        expect(status, 201, guard_invite, "Owner can invite a Guard")
+        status, accepted_guard = request(
+            "POST", "/api/v1/auth/accept-role-invitation",
+            payload={
+                "token": guard_invite["invitation"]["token"],
+                "full_name": "E2E Invited Guard",
+                "password": "InvitedGuardPassword123!"
+            }
+        )
+        expect(status, 201, accepted_guard, "Invited Guard can accept the one-time invitation")
+        invited_guard_token = accepted_guard["access_token"]
+        check(accepted_guard["memberships"][0]["role"] == "guard",
+              "Guard role is assigned by the invitation, not by client input")
+        status, invited_guard_me = request("GET", "/api/v1/me", invited_guard_token)
+        expect(status, 200, invited_guard_me, "Invited Guard receives an authenticated session")
+        check(invited_guard_me["membership"]["role"] == "guard",
+              "Invited Guard session resolves to Guard profile")
+        status, body = request(
+            "POST", "/api/v1/owner/role-invitations", invited_manager_token,
+            {"phone": "+998991234571", "role": "guard"}
+        )
+        expect(status, 403, body, "Manager cannot issue role invitations after accepting one")
+
+        status, revoked_invite = request(
+            "POST", "/api/v1/owner/role-invitations", owner_token,
+            {"phone": "+998991234571", "role": "guard"}
+        )
+        expect(status, 201, revoked_invite, "Owner can create a revocable pending Guard invitation")
+        status, body = request(
+            "PATCH", "/api/v1/owner/role-invitations", owner_token,
+            {"invitation_id": revoked_invite["invitation"]["id"]}
+        )
+        expect(status, 200, body, "Owner can revoke a pending role invitation")
+        status, body = request(
+            "POST", "/api/v1/auth/accept-role-invitation",
+            payload={
+                "token": revoked_invite["invitation"]["token"],
+                "full_name": "Revoked Invite",
+                "password": "RevokedInvitePassword123!"
+            }
+        )
+        expect(status, 409, body, "A revoked role invitation cannot be accepted")
+
+        status, invite_list = request("GET", "/api/v1/owner/role-invitations", owner_token)
+        expect(status, 200, invite_list, "Owner can refresh the staff directory")
+        check({x["role"] for x in invite_list["members"]} >= {"manager", "guard"},
+              "Owner sees active Manager and Guard profiles separately")
+
+        status, body = request(
             "POST", "/api/v1/auth/register-employee",
             payload={
                 "full_name": "E2E Self Registered Employee",
