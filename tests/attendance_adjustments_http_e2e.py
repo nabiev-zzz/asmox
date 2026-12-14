@@ -158,10 +158,16 @@ def main():
         check(ready, "HTTP server starts and PostgreSQL readiness succeeds")
 
         status, body = request(
-            "POST", "/api/v1/manager/employee-qr", MANAGER_TOKEN,
+            "POST", "/api/v1/guard/employee-qr", MANAGER_TOKEN,
             {"employee_id": EMPLOYEE_ID}
         )
-        expect(status, 201, body, "Manager can issue an employee QR credential")
+        expect(status, 403, body, "Manager cannot issue or manage employee QR credentials")
+
+        status, body = request(
+            "POST", "/api/v1/guard/employee-qr", GUARD_TOKEN,
+            {"employee_id": EMPLOYEE_ID}
+        )
+        expect(status, 201, body, "Guard can issue an employee QR credential")
         qr_token = body["qr_token"]
         check(len(qr_token) == 64, "QR token is a 256-bit hex secret")
 
@@ -172,11 +178,7 @@ def main():
         expect(status, 200, body, "Employee can securely set their attendance PIN")
         check(body["pin"] == "never_returned", "API never returns the employee PIN")
 
-        status, body = request(
-            "POST", "/api/v1/manager/employee-qr", GUARD_TOKEN,
-            {"employee_id": EMPLOYEE_ID}
-        )
-        expect(status, 403, body, "Guard cannot issue or rotate employee QR credentials")
+
 
         status, body = request(
             "POST", "/api/v1/attendance/scan/resolve", EMPLOYEE_TOKEN,
