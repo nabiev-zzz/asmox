@@ -17,6 +17,7 @@ find_library(ARGON2_LIBRARY NAMES argon2 REQUIRED)
 
 add_executable(asmox-api
     src/main.cpp
+    src/auth_routes.cpp
     src/authentication.cpp
     src/auth_session_rules.cpp
     src/attendance_rules.cpp
