@@ -9,6 +9,9 @@
 *.swp
 *.swo
 
+# Netlify local state
+.netlify/
+
 # Local environment and secrets
 .env
 .env.*
