@@ -57,6 +57,7 @@ export default function HomePage() {
   const [workDate, setWorkDate] = useState(todayLocal());
   const [attendance, setAttendance] = useState<AnyRecord>({ summary: {}, sessions: [] });
   const [roster, setRoster] = useState<AnyRecord>({ roster: {}, employees: [], work_areas: [] });
+  const [assignmentDraft, setAssignmentDraft] = useState<Record<string, AnyRecord>>({});
   const [invitations, setInvitations] = useState<AnyRecord[]>([]);
   const [approvals, setApprovals] = useState<AnyRecord[]>([]);
   const [areas, setAreas] = useState<AnyRecord[]>([]);
@@ -104,7 +105,22 @@ export default function HomePage() {
         api("manager/work-areas")
       ]);
       if (a.status === "fulfilled") setAttendance(a.value);
-      if (r.status === "fulfilled") setRoster(r.value);
+      if (r.status === "fulfilled") {
+        setRoster(r.value);
+        const draft: Record<string, AnyRecord> = {};
+        for (const person of (r.value.employees || []) as AnyRecord[]) {
+          if (person.assignment) {
+            const profile = (person.job_profiles || []).find((p: AnyRecord) => p.position_code === person.assignment.position_code);
+            draft[person.employee_id] = {
+              position_profile_id: profile?.profile_id || "",
+              position_code: person.assignment.position_code,
+              work_area_id: person.assignment.work_area_id || "",
+              note: person.assignment.note || ""
+            };
+          }
+        }
+        setAssignmentDraft(draft);
+      }
       if (i.status === "fulfilled") setInvitations(i.value.invitations || []);
       if (p.status === "fulfilled") setApprovals(p.value.pending_profiles || []);
       if (w.status === "fulfilled") setAreas(w.value.work_areas || []);
@@ -217,6 +233,43 @@ export default function HomePage() {
     finally { setBusy(false); }
   }
 
+  async function saveRoster() {
+    const assignments = rosterEmployees
+      .filter((person: AnyRecord) => person.day_status !== "off")
+      .map((person: AnyRecord) => {
+        const draft = assignmentDraft[person.employee_id];
+        if (!draft?.work_area_id || !draft?.position_profile_id) return null;
+        return {
+          employee_id: person.employee_id,
+          position_profile_id: draft.position_profile_id,
+          position_code: draft.position_code,
+          work_area_id: draft.work_area_id,
+          note: draft.note || ""
+        };
+      })
+      .filter(Boolean);
+    setBusy(true); setError("");
+    try {
+      await api("manager/daily-roster", {
+        method: "PUT",
+        body: JSON.stringify({ work_date: workDate, assignments })
+      });
+      await loadWorkspace(role, workDate);
+      setNotice("Kunlik smena saqlandi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Smena saqlanmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function changeRosterState(action: "publish" | "close") {
+    setBusy(true); setError("");
+    try {
+      await api(`manager/daily-roster/${action}?work_date=${workDate}`, { method: "POST", body: "{}" });
+      await loadWorkspace(role, workDate);
+      setNotice(action === "publish" ? "Smena xodimlarga e’lon qilindi." : "Kunlik smena yopildi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Smena holati o‘zgartirilmadi."); }
+    finally { setBusy(false); }
+  }
+
   async function setDayStatus(employeeId: string, status: "active" | "off") {
     setBusy(true); setError("");
     try {
@@ -317,7 +370,7 @@ export default function HomePage() {
 
           {isManager && section === "attendance" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">DAVOMAT HISOBOTI</span><h3>{workDate} · {sessions.length} ta sessiya</h3></div><div className="status-legend"><span><i className="dot green" /> Tasdiqlangan</span><span><i className="dot amber" /> Kutilmoqda</span></div></div><AttendanceTable rows={sessions} onApprove={id=>api("manager/attendance/decision",{method:"PATCH",body:JSON.stringify({session_id:id,decision:"approve"})}).then(()=>loadWorkspace(role,workDate)).catch(e=>setError(e.message))} /></section>}
 
-          {isManager && section === "roster" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">KUNLIK TASHKILOT</span><h3>Xodimlar va ish joylari</h3></div><span className="soft-pill">{statusLabel(roster.roster?.status || "not_created")}</span></div><div className="roster-list">{rosterEmployees.map((person:AnyRecord)=><div className="roster-row" key={person.employee_id}><div className="person-avatar">{person.full_name?.slice(0,1)}</div><div className="person-info"><b>{person.full_name}</b><small>{person.employee_code} · {(person.job_profiles||[]).map((p:AnyRecord)=>p.position_name).join(", ") || "Lavozim belgilanmagan"}</small></div><span className={person.day_status==="off"?"state-tag off":"state-tag active"}>{statusLabel(person.day_status)}</span><span className="assignment-name">{person.assignment?.work_area_name || "Ish joyi biriktirilmagan"}</span><button className="small-button" disabled={busy} onClick={()=>setDayStatus(person.employee_id,person.day_status==="off"?"active":"off")}>{person.day_status==="off"?"Faol qilish":"Dam berish"}</button></div>)}{rosterEmployees.length===0&&<Empty text="Tanlangan kunda xodimlar ro‘yxati bo‘sh."/>}</div><div className="panel-note">Eslatma: ish joyi biriktirish va smenani e’lon qilish boshqaruv vakolatida. Dam kuni xodimning ish sessiyasini avtomatik yaratmaydi.</div></section>}
+          {isManager && section === "roster" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">KUNLIK TASHKILOT</span><h3>Xodimlar va ish joylari</h3></div><div className="roster-toolbar"><span className="soft-pill">{statusLabel(roster.roster?.status || "not_created")}</span><button className="primary compact" disabled={busy} onClick={saveRoster}>Smenani saqlash</button>{roster.roster?.status==="draft"&&<button className="secondary compact" disabled={busy} onClick={()=>changeRosterState("publish")}>E’lon qilish</button>}{roster.roster?.status==="published"&&<button className="danger-button compact" disabled={busy} onClick={()=>changeRosterState("close")}>Smenani yopish</button>}</div></div><div className="roster-list">{rosterEmployees.map((person:AnyRecord)=>{const eligible=(person.job_profiles||[]).find((p:AnyRecord)=>p.position_code==="runner"||p.position_code==="waiter");const draft=assignmentDraft[person.employee_id]||{};return <div className="roster-row" key={person.employee_id}><div className="person-avatar">{person.full_name?.slice(0,1)}</div><div className="person-info"><b>{person.full_name}</b><small>{person.employee_code} · {(person.job_profiles||[]).map((p:AnyRecord)=>p.position_name).join(", ") || "Lavozim belgilanmagan"}</small></div><span className={person.day_status==="off"?"state-tag off":"state-tag active"}>{statusLabel(person.day_status)}</span>{person.day_status!=="off"&&eligible?<select className="assignment-select" value={draft.work_area_id||""} onChange={e=>setAssignmentDraft({...assignmentDraft,[person.employee_id]:{position_profile_id:eligible.profile_id,position_code:eligible.position_code,work_area_id:e.target.value,note:draft.note||""}})}><option value="">Ish joyini tanlang</option>{(roster.work_areas||[]).map((area:AnyRecord)=><option key={area.id} value={area.id}>{area.name}</option>)}</select>:<span className="assignment-name">{person.day_status==="off"?"Dam olish kuni":person.assignment?.work_area_name||"Ish joyi belgilanmaydi"}</span>}<button className="small-button" disabled={busy} onClick={()=>setDayStatus(person.employee_id,person.day_status==="off"?"active":"off")}>{person.day_status==="off"?"Faol qilish":"Dam berish"}</button></div>})}{rosterEmployees.length===0&&<Empty text="Tanlangan kunda xodimlar ro‘yxati bo‘sh."/>}</div><div className="panel-note">Faqat Runner va Ofitsiant xodimlariga ish joyi biriktiriladi. Bir ish joyida bir nechta xodim ishlashi mumkin. OFF xodimga smena biriktirilmaydi. Boshqa lavozimlar uchun ish joyi taqsimoti qo‘llanmaydi.</div></section>}
 
           {isManager && section === "employees" && <div className="content-grid employee-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">JAMOANI KENGAYTIRISH</span><h3>Yangi xodim</h3></div></div><form className="stack-form" onSubmit={createEmployee}><label>Xodim kodi<input value={employeeForm.employee_code} onChange={e=>setEmployeeForm({...employeeForm,employee_code:e.target.value})} placeholder="EMP-001" required /></label><label>To‘liq ism<input value={employeeForm.full_name} onChange={e=>setEmployeeForm({...employeeForm,full_name:e.target.value})} placeholder="Ism Familiya" required /></label><label>Telefon<input value={employeeForm.phone} onChange={e=>setEmployeeForm({...employeeForm,phone:e.target.value})} placeholder="+998901234567" required /></label><button className="primary" disabled={busy}>Taklifnoma yaratish <span>→</span></button></form>{newInvitation&&<div className="invitation-result"><b>Taklifnoma tayyor</b><span>{newInvitation.employee?.full_name} · {newInvitation.employee?.employee_code}</span><small>Bir martalik maxfiy token. Xodimga xavfsiz kanal orqali yuboring.</small><code>{newInvitation.invitation?.token}</code></div>}</section><section className="panel"><div className="panel-head"><div><span className="eyebrow">TAKLIFNOMALAR</span><h3>Xodimlar holati</h3></div><span className="soft-pill">{invitations.length} ta</span></div><div className="simple-list">{invitations.map((inv:AnyRecord)=><div className="simple-row" key={inv.invitation_id}><div className="person-avatar">{inv.full_name?.slice(0,1)}</div><div className="person-info"><b>{inv.full_name}</b><small>{inv.employee_code} · {inv.phone}</small></div><span className={`state-tag ${inv.status==="accepted"?"active":"off"}`}>{statusLabel(inv.status)}</span></div>)}{invitations.length===0&&<Empty text="Hozircha taklifnomalar yo‘q."/>}</div></section></div>}
 
