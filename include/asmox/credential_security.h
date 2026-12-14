@@ -13,4 +13,12 @@ namespace asmox::security {
 // Persist this digest, never the raw QR token.
 [[nodiscard]] std::string sha256_hex(std::string_view value);
 
+// Hashes an employee PIN with Argon2id and a fresh cryptographic salt.
+// The encoded result is suitable for storage in employee_credentials.secret_hash.
+[[nodiscard]] std::string hash_pin(std::string_view pin);
+
+// Verifies a PIN against an Argon2id encoded hash. Returns false for malformed hashes.
+[[nodiscard]] bool verify_pin(std::string_view pin,
+                              std::string_view encoded_hash) noexcept;
+
 }  // namespace asmox::security
