@@ -69,7 +69,7 @@ int main() {
 
     facts = valid_session();
     facts.found = false;
-    expect(asmox::auth::evaluate_session(facts), SessionState::expired,
+    expect(asmox::auth::evaluate_session(facts), SessionState::not_found,
            "unknown session is rejected");
 
     std::cout << "Authentication session rules tests passed\n";
