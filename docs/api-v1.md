@@ -31,7 +31,7 @@ Manager employee onboarding endpoints (implemented):
 Account credentials use Argon2id password hashing and opaque server-side sessions. Phone OTP, SMS delivery, password recovery and account transfer for an already registered phone remain future work.
 
 Employee self-registration endpoints (implemented):
-- `GET /api/v1/restaurants?q=<name>` — public searchable directory of active restaurants already registered in ASMOXX (up to 1,000 results; omit `q` to list them). Search is case-insensitive and matches restaurant names. This is not yet a complete external directory of every restaurant in Uzbekistan; nationwide coverage requires importing and maintaining a verified national places dataset.
+- `GET /api/v1/restaurants?q=<text>` — public searchable directory of active restaurants and imported dining venues (up to 1,000 results). Search is case-insensitive across name, region, district and address. Imported OpenStreetMap entries are marked `is_claimed=false` until an owner claims them. The directory snapshot is built from the Uzbekistan Geofabrik extract and is included in the API image at startup.
 - `POST /api/v1/auth/register-employee` — accepts `{ "full_name": "...", "phone": "...", "email": "...", "password": "...", "restaurant_id": "uuid" }`. The server verifies that the selected restaurant is active, creates the user, an `employee` membership and an employee record with a generated employee code, and issues a session atomically. The role is fixed server-side; client-supplied role fields are ignored. The employee's initial Runner job profile is submitted by the web client and remains pending until manager approval.
 - Employee self-registration does not create a manager or guard membership. Contact ownership verification is not yet integrated and must be added before relying on phone/email as verified identity.
 
@@ -159,3 +159,8 @@ Role permissions must be enforced server-side for every request.
 - Attendance events, audit history, daily assignment history and daily employee status history are append-only.
 - All reads/writes are restaurant-scoped. Composite foreign keys do not replace API authorization.
 - Payroll must not include unapproved or incomplete sessions. Break pay, overtime, rounding and final payroll approval remain undecided.
+
+
+### Restaurant directory data source
+
+The nationwide snapshot is generated from the daily Uzbekistan OpenStreetMap extract published by Geofabrik. The scheduled GitHub workflow filters named `restaurant`, `fast_food`, `cafe`, and `food_court` venues and commits a compact JSON snapshot. The API imports/upserts this snapshot into `restaurants` at startup. OSM/Geofabrik data is licensed under ODbL 1.0; display attribution to OpenStreetMap contributors and follow the ODbL when redistributing the database. Coverage depends on what contributors have mapped; the snapshot is not a guarantee of every real-world venue.
