@@ -36,6 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
 
+      # Keep migrations ordered; 023 adds tenant-scoped immutable correction history.
       - name: Apply database migrations
         env:
           PGPASSWORD: asmox_test_password
