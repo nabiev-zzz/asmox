@@ -236,7 +236,7 @@ export default function HomePage() {
         })
       });
       await finishLogin(result);
-      setNotice("Restoran ochildi. Egasi sifatida shaxsiy kabinetingizga xush kelibsiz.");
+      setNotice("Manager akkaunti yaratildi. ASMOX boshqaruv kabinetiga xush kelibsiz.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ro‘yxatdan o‘tish amalga oshmadi.");
     } finally { setBusy(false); }
@@ -645,7 +645,7 @@ export default function HomePage() {
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><div className="breadcrumb"><span>ASMOX</span><b>/</b>{title}</div><div className="top-actions"><span className="live-indicator"><i /> Tizim faol</span><button className="icon-button" onClick={refresh} title="Yangilash" disabled={busy}>↻</button><div className="top-avatar">{displayName.slice(0,1).toUpperCase()}</div></div></header>
+        <header className="topbar"><div className="breadcrumb"><span>ASMOX</span><b>/</b>{title}</div><div className="top-actions"><span className="live-indicator"><i /> Tizim faol</span><button className="icon-button" onClick={refresh} title="Yangilash" disabled={busy}>↻</button><button type="button" className="logout-button" onClick={logout} disabled={busy}>Akkauntdan chiqish</button><div className="top-avatar">{displayName.slice(0,1).toUpperCase()}</div></div></header>
         <div className="page-content">
           <div className="page-heading"><div><span className="eyebrow">{isManager ? "BOSHQARUV MARKAZI" : isGuard ? "XAVFSIZLIK VA DAVOMAT" : "SHAXSIY KABINET"}</span><h1>{section === "overview" ? "Xayrli kun, " + displayName.split(" ")[0] : title}</h1><p>{isManager ? "Restoran faoliyati va jamoangiz natijalarini bir joydan kuzating." : isGuard ? "Xodimlarning shaxsiy QR-kodlarini xavfsiz boshqaring." : "O‘zingizga tegishli ish ma’lumotlari."}</p></div><div className="heading-actions">{isManager && <label className="date-control"><span>ISH KUNI</span><input type="date" value={workDate} onChange={e => setWorkDate(e.target.value)} /></label>}<button className="secondary" onClick={refresh} disabled={busy}>↻ <span>Yangilash</span></button></div></div>
           {error && <div className="alert error page-alert">{error}</div>}
@@ -732,24 +732,3 @@ export default function HomePage() {
               <div className="panel-head"><div><span className="eyebrow">KELISH / KETISH</span><h3>Davomat QR-kodini skanerlash</h3></div><span className="role-lock">EMPLOYEE</span></div>
               <p className="muted">Qorovul ekranidagi QR-kodni skanerlang. Tizim bugungi holatingizga qarab kelish yoki ketish vaqtini avtomatik qayd etadi.</p>
               {!scannerOpen ? <button className="primary" disabled={busy} onClick={() => { setError(""); setScannerOpen(true); }}>Kamerani ochish <span>→</span></button> : <div className="scanner-shell"><EmployeeQrScanner onScan={handleEmployeeQrScan} onError={handleScannerError} /><button className="secondary" disabled={busy} onClick={() => setScannerOpen(false)}>Skanerni yopish</button></div>}
-            </section>
-            <section className="panel"><div className="panel-head"><div><span className="eyebrow">SHAXSIY DAVOMAT</span><h3>Oxirgi ish sessiyalari</h3></div></div><AttendanceTable rows={myAttendance.map((x:AnyRecord)=>({...x,employee:{full_name:displayName}}))} /><div className="panel-note">Davomatni xodim o‘zi o‘zgartira olmaydi. Xato bo‘lsa, Managerga murojaat qiling.</div></section>
-          </>}
-          <footer className="page-footer"><span>ASMOX · Restaurant Operations</span><span>Secure workspace · v0.1</span></footer>
-        </div>
-      </section>
-    </main>
-  );
-}
-
-function Metric({label,value,detail,icon,tone=""}:{label:string;value:React.ReactNode;detail:string;icon:string;tone?:string}) {
-  return <div className="metric-card"><div className="metric-top"><span>{label}</span><i className={`metric-icon ${tone}`}>{icon}</i></div><strong>{value}</strong><small>{detail}</small></div>;
-}
-function Empty({text}:{text:string}) { return <div className="empty-state"><span>◇</span><p>{text}</p></div>; }
-function QuickAction({icon,title,desc,onClick}:{icon:string;title:string;desc:string;onClick:()=>void}) {
-  return <button className="quick-action" onClick={onClick}><span className="quick-icon">{icon}</span><span><b>{title}</b><small>{desc}</small></span><i>→</i></button>;
-}
-function AttendanceTable({rows,onApprove}:{rows:AnyRecord[];onApprove?:(id:string)=>void}) {
-  if (!rows?.length) return <Empty text="Tanlangan sana uchun davomat ma’lumoti yo‘q." />;
-  return <div className="table-wrap"><table><thead><tr><th>XODIM</th><th>KELDI</th><th>KETDI</th><th>ISH VAQTI</th><th>HOLAT</th><th>AMAL</th></tr></thead><tbody>{rows.map((row:AnyRecord)=>{const state=row.status||"—";return <tr key={row.session_id}><td><div className="table-person"><span>{row.employee?.full_name?.slice(0,1)||"X"}</span><div><b>{row.employee?.full_name||"Xodim"}</b><small>{row.employee?.employee_code||row.session_id?.slice(0,8)||""}</small></div></div></td><td>{formatTime(row.clock_in_at)}</td><td>{formatTime(row.clock_out_at)}</td><td>{duration(row.elapsed_seconds||0)}</td><td><span className={`state-tag ${state==="approved"?"active":state==="pending_approval"?"pending":"off"}`}>{statusLabel(state)}</span></td><td>{state==="pending_approval"&&onApprove?<button className="approve-button" onClick={()=>onApprove(row.session_id)}>Tasdiqlash</button>:<span className="muted">—</span>}</td></tr>})}</tbody></table></div>;
-}
