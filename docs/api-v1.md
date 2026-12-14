@@ -143,6 +143,12 @@ Not yet implemented:
 - `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view within the active restaurant.
 - `POST /api/v1/attendance/{session_id}/reviews` — reports an exception; guard cannot change timestamps or pay rates.
 
+
+Daily guard report archive (implemented):
+- `POST /api/v1/guard/daily-reports/close` — active guard closes the selected restaurant-local day (optional body: `{ "work_date": "YYYY-MM-DD" }`; omitted means today in the restaurant timezone). The server builds the snapshot from employee and attendance records; client-supplied totals or timestamps are never trusted.
+- `GET /api/v1/guard/daily-reports` — active guard reads the restaurant's archived daily reports. Optional `work_date=YYYY-MM-DD` filters to one day.
+- Each restaurant has one immutable report per local work date. The cloud archive stores the full employee/session snapshot, report timestamp, timezone and totals. Duplicate close requests return the existing report instead of overwriting it. Reports are not automatically sent to the Manager.
+
 ## Authorization baseline
 
 | Capability | Owner | Manager | Guard | Employee |
