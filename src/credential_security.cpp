@@ -78,7 +78,7 @@ std::string hash_pin(std::string_view pin) {
 }
 
 bool verify_pin(std::string_view pin,
-                std::string_view encoded_hash) noexcept {
+                std::string_view encoded_hash) {
     if (pin.empty() || encoded_hash.empty()) {
         return false;
     }
