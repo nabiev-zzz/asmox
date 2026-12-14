@@ -603,6 +603,131 @@ void accept_employee_invitation(const drogon::HttpRequestPtr &request,
         user_agent, ttl);
 }
 
+void accept_role_invitation(const drogon::HttpRequestPtr &request,
+                                ResponseCallback &&callback) {
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() ||
+        !body->isMember("token") || !(*body)["token"].isString() ||
+        !body->isMember("full_name") || !(*body)["full_name"].isString() ||
+        !body->isMember("password") || !(*body)["password"].isString()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+                   "A one-time invitation token, full_name and password are required.");
+        return;
+    }
+
+    const std::string invitation_token = (*body)["token"].asString();
+    const std::string full_name = (*body)["full_name"].asString();
+    const std::string password = (*body)["password"].asString();
+    if (invitation_token.size() != 64 || full_name.size() < 2 ||
+        full_name.size() > 160 ||
+        full_name.find_first_not_of(" \\t\\r\\n") == std::string::npos ||
+        password.size() < 12 || password.size() > 128) {
+        send_error(callback, drogon::k400BadRequest,
+                   "INVALID_INVITATION_OR_PASSWORD",
+                   "Taklifnoma havolasi, ism va 12–128 belgili parolni to‘g‘ri kiriting.");
+        return;
+    }
+
+    std::string password_hash;
+    std::string ttl;
+    std::string raw_session_token;
+    try {
+        password_hash = security::hash_password(password);
+        ttl = session_ttl_seconds();
+        raw_session_token = security::generate_session_token();
+    } catch (...) {
+        send_error(callback, drogon::k500InternalServerError,
+                   "ACCOUNT_SETUP_UNAVAILABLE",
+                   "Secure account setup is temporarily unavailable.");
+        return;
+    }
+
+    const std::string invitation_hash = security::sha256_hex(invitation_token);
+    const std::string session_hash = security::sha256_hex(raw_session_token);
+    const std::string ip_address = request->peerAddr().toIp();
+    const std::string user_agent = request->getHeader("user-agent");
+    auto response_callback =
+        std::make_shared<ResponseCallback>(std::move(callback));
+
+    drogon::app().getDbClient()->execSqlAsync(
+        "WITH invitation AS MATERIALIZED ("
+        " SELECT i.id, i.restaurant_id, i.phone, i.role "
+        " FROM restaurant_role_invitations i "
+        " JOIN restaurants r ON r.id = i.restaurant_id "
+        " WHERE i.token_hash = $1 AND i.accepted_at IS NULL "
+        " AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp() "
+        " AND r.is_active = true "
+        " AND NOT EXISTS (SELECT 1 FROM users u WHERE u.phone = i.phone) "
+        " FOR UPDATE OF i"
+        "), created_user AS ("
+        " INSERT INTO users(phone, password_hash, display_name) "
+        " SELECT i.phone, $2, $3 FROM invitation i "
+        " RETURNING id, phone, display_name"
+        "), created_membership AS ("
+        " INSERT INTO restaurant_memberships(restaurant_id, user_id, role) "
+        " SELECT i.restaurant_id, u.id, i.role "
+        " FROM invitation i CROSS JOIN created_user u "
+        " RETURNING id, restaurant_id, user_id, role"
+        "), accepted_invitation AS ("
+        " UPDATE restaurant_role_invitations i "
+        " SET accepted_at = clock_timestamp() "
+        " FROM invitation inv JOIN created_membership m "
+        " ON m.restaurant_id = inv.restaurant_id "
+        " AND m.role = inv.role "
+        " WHERE i.id = inv.id AND i.accepted_at IS NULL "
+        " AND i.revoked_at IS NULL "
+        " RETURNING i.id AS invitation_id, i.restaurant_id, i.role"
+        "), created_session AS ("
+        " INSERT INTO auth_sessions(user_id, restaurant_id, membership_id, token_hash, "
+        " expires_at, ip_address, user_agent) "
+        " SELECT m.user_id, m.restaurant_id, m.id, $4, "
+        " now() + ($7::bigint * interval '1 second'), "
+        " NULLIF($5, '')::inet, NULLIF($6, '') "
+        " FROM created_membership m JOIN accepted_invitation i "
+        " ON i.restaurant_id = m.restaurant_id AND i.role = m.role "
+        " RETURNING id, user_id, restaurant_id, membership_id, expires_at"
+        ") SELECT u.id::text AS user_id, u.display_name, "
+        "m.id::text AS membership_id, m.restaurant_id::text, m.role, "
+        "r.name AS restaurant_name, s.expires_at::text "
+        "FROM created_session s JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships m ON m.id = s.membership_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id",
+        [response_callback, raw_session_token](
+            const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*response_callback, drogon::k409Conflict,
+                           "ROLE_INVITATION_INVALID_OR_USED",
+                           "Taklifnoma muddati o‘tgan, bekor qilingan, ishlatilgan yoki telefon avval ro‘yxatdan o‘tgan.");
+                return;
+            }
+            Json::Value result;
+            result["access_token"] = raw_session_token;
+            result["token_type"] = "Bearer";
+            result["expires_at"] = rows[0]["expires_at"].as<std::string>();
+            result["user"]["id"] = rows[0]["user_id"].as<std::string>();
+            result["user"]["display_name"] =
+                rows[0]["display_name"].as<std::string>();
+            Json::Value membership;
+            membership["membership_id"] =
+                rows[0]["membership_id"].as<std::string>();
+            membership["restaurant_id"] =
+                rows[0]["restaurant_id"].as<std::string>();
+            membership["role"] = rows[0]["role"].as<std::string>();
+            membership["restaurant_name"] =
+                rows[0]["restaurant_name"].as<std::string>();
+            result["memberships"] = Json::arrayValue;
+            result["memberships"].append(membership);
+            (*response_callback)(json_response(result, drogon::k201Created));
+        },
+        [response_callback](const std::exception_ptr &) {
+            send_error(*response_callback, drogon::k409Conflict,
+                       "ROLE_INVITATION_ACCEPTANCE_FAILED",
+                       "Taklifnomani qabul qilib bo‘lmadi. Telefon yoki taklifnoma holatini tekshiring.");
+        },
+        invitation_hash, password_hash, full_name, session_hash,
+        ip_address, user_agent, ttl);
+}
+
 void logout(const drogon::HttpRequestPtr &request,
             ResponseCallback &&callback) {
     std::string token;
@@ -804,6 +929,13 @@ void register_auth_routes() {
             [](const drogon::HttpRequestPtr &request,
                ResponseCallback &&callback) {
                 accept_employee_invitation(request, std::move(callback));
+            },
+            {drogon::Post})
+        .registerHandler(
+            "/api/v1/auth/accept-role-invitation",
+            [](const drogon::HttpRequestPtr &request,
+               ResponseCallback &&callback) {
+                accept_role_invitation(request, std::move(callback));
             },
             {drogon::Post})
         .registerHandler(
