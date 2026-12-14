@@ -29,7 +29,13 @@ Session tokens are opaque random values, not JWTs. The login response lists acti
 
 ### Employee job roles and profiles
 
-At registration an employee records their job role. The confirmed role codes currently available in the schema include `runner` (Ranner) and `waiter` (Ofitsiant). Work areas such as Mangal, Bar, Salat and Razdacha are not job titles. Other employee roles are not part of the manager's daily work-area assignment flow. A selected job profile remains pending until an active owner/manager approves it. Attendance and payroll remain attached to the shared employee identity.
+The employee chooses a job role from the active role catalog. The confirmed selectable roles currently include `runner` (Ranner) and `waiter` (Ofitsiant). Work areas such as Mangal, Bar, Salat and Razdacha are not job titles. Other employee roles are not part of the manager's daily work-area assignment flow. A selected job profile remains pending until an active owner/manager approves it. Attendance and payroll remain attached to the shared employee identity.
+
+Employee profile endpoints (implemented for an already provisioned employee account):
+- `GET /api/v1/me/position-profiles` — returns only the authenticated employee's own submitted, approved and rejected job-role profiles.
+- `POST /api/v1/me/position-profiles` — accepts `{ "position_code": "runner", "profile_data": {} }`; creates a pending request. The restaurant, employee and membership are derived from the session. The employee cannot self-approve.
+- If a request is rejected, the employee can submit the same job role again. Previous submissions and decisions remain in immutable history. A role cannot have more than one pending or active profile for the same employee.
+
 
 Manager approval endpoints (implemented):
 - `GET /api/v1/manager/position-approvals` — lists pending position-profile requests for the authenticated restaurant, including employee identity, selected role and submitted profile data.
@@ -79,7 +85,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `016_employee_position_profile_history.sql`. Manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented; employee self-registration, protected attendance handlers and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `016_employee_position_profile_history.sql`. Employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. Full employee account onboarding/invitation, protected attendance handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
