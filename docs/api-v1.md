@@ -18,7 +18,15 @@ Status: authentication HTTP endpoints and manager daily roster read, save, day-s
 
 ## Authentication and employee registration
 
-Accounts use email or phone plus password. Phone/email verification and recovery must be finalized before public account creation is enabled.
+Public self-registration is disabled. An active owner/manager creates an employee record and issues a one-time invitation. The employee activates their account through that invitation, sets a password, and is linked to the restaurant's employee membership. Invitation tokens are random 256-bit secrets; only SHA-256 digests are stored. Tokens expire after 7 days, are single-use, and are returned only once to the manager. The current API returns the token for secure manual sharing; SMS delivery and phone OTP verification are not yet integrated. The invitation token is a bearer credential and must be shared privately.
+
+Manager employee onboarding endpoints (implemented):
+- `POST /api/v1/manager/employees` — accepts `{ "employee_code": "EMP-001", "full_name": "Ali Valiyev", "phone": "+998901234567" }`; creates an active employee record and one-time invitation. Returns employee data, invitation ID, raw invitation token and expiry. Only active owner/manager sessions can create employees.
+- `GET /api/v1/manager/employee-invitations` — lists invitations in the selected restaurant with `pending`, `accepted`, `revoked` or `expired` state. Token values and hashes are never returned.
+- `POST /api/v1/auth/accept-employee-invitation` — accepts `{ "token": "...", "password": "at-least-12-characters" }`; creates the user, employee membership and authenticated session atomically. The employee's display name and phone come from the manager-created employee record. The token cannot be reused.
+- After activation, the employee submits their role through `POST /api/v1/me/position-profiles`; the role remains pending until manager approval. The employee does not choose their work area.
+
+Account credentials use Argon2id password hashing and opaque server-side sessions. Phone OTP, SMS delivery, password recovery and account transfer for an already registered phone remain future work.
 
 - `POST /api/v1/auth/login` — accepts `{ "identifier": "email-or-phone", "password": "..." }`, verifies Argon2id password and creates an opaque 256-bit bearer token; only its SHA-256 digest is stored. Default session lifetime is 24 hours; configure `ASMOX_SESSION_TTL_SECONDS` between 300 and 2592000 seconds. The response includes the active restaurant memberships so the client can present a restaurant selector.
 - `POST /api/v1/auth/select-restaurant` — accepts `{ "restaurant_id": "uuid" }` and binds the session to an active membership belonging to the user.
@@ -85,7 +93,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `017_reapply_rejected_position_profile.sql`. Employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. Full employee account onboarding/invitation, protected attendance handlers and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `018_employee_invitations.sql`. Manager employee creation and single-use invitation issuance, employee invitation acceptance/account activation, employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. SMS/OTP delivery, protected attendance handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
