@@ -214,6 +214,121 @@ void login(const drogon::HttpRequestPtr &request,
         identifier);
 }
 
+
+void accept_employee_invitation(const drogon::HttpRequestPtr &request,
+                                ResponseCallback &&callback) {
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("token") ||
+        !(*body)["token"].isString() || !body->isMember("password") ||
+        !(*body)["password"].isString()) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+                   "A one-time invitation token and a new password are required.");
+        return;
+    }
+    const std::string invitation_token = (*body)["token"].asString();
+    const std::string password = (*body)["password"].asString();
+    if (invitation_token.size() != 64 || password.size() < 12 ||
+        password.size() > 128) {
+        send_error(callback, drogon::k400BadRequest, "INVALID_INVITATION_OR_PASSWORD",
+                   "The invitation token is invalid or the password must be 12–128 characters.");
+        return;
+    }
+    std::string password_hash;
+    std::string ttl;
+    std::string raw_session_token;
+    try {
+        password_hash = security::hash_password(password);
+        ttl = session_ttl_seconds();
+        raw_session_token = security::generate_session_token();
+    } catch (...) {
+        send_error(callback, drogon::k500InternalServerError,
+                   "ACCOUNT_SETUP_UNAVAILABLE",
+                   "Secure account setup is temporarily unavailable.");
+        return;
+    }
+
+    const std::string invitation_hash = security::sha256_hex(invitation_token);
+    const std::string session_hash = security::sha256_hex(raw_session_token);
+    const std::string ip_address = request->peerAddr().toIp();
+    const std::string user_agent = request->getHeader("user-agent");
+    auto response_callback =
+        std::make_shared<ResponseCallback>(std::move(callback));
+
+    drogon::app().getDbClient()->execSqlAsync(
+        "WITH invitation AS MATERIALIZED ("
+        " SELECT i.id, i.restaurant_id, i.employee_id, i.phone, e.full_name "
+        " FROM employee_invitations i "
+        " JOIN employees e ON e.restaurant_id = i.restaurant_id AND e.id = i.employee_id "
+        " JOIN restaurants r ON r.id = i.restaurant_id "
+        " WHERE i.token_hash = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL "
+        " AND i.expires_at > clock_timestamp() AND e.membership_id IS NULL "
+        " AND e.employment_status = 'active' AND r.is_active = true "
+        " FOR UPDATE OF i, e"
+        "), created_user AS ("
+        " INSERT INTO users(phone, password_hash, display_name) "
+        " SELECT i.phone, $2, i.full_name FROM invitation i "
+        " RETURNING id, phone, display_name"
+        "), created_membership AS ("
+        " INSERT INTO restaurant_memberships(restaurant_id, user_id, role) "
+        " SELECT i.restaurant_id, u.id, 'employee' "
+        " FROM invitation i CROSS JOIN created_user u "
+        " RETURNING id, restaurant_id, user_id"
+        "), linked_employee AS ("
+        " UPDATE employees e SET membership_id = m.id, updated_at = clock_timestamp() "
+        " FROM invitation i CROSS JOIN created_membership m "
+        " WHERE e.restaurant_id = i.restaurant_id AND e.id = i.employee_id "
+        " RETURNING e.id AS employee_id, e.restaurant_id, e.membership_id, m.user_id, e.full_name"
+        "), accepted_invitation AS ("
+        " UPDATE employee_invitations i SET accepted_at = clock_timestamp() "
+        " FROM linked_employee e "
+        " WHERE i.restaurant_id = e.restaurant_id AND i.employee_id = e.employee_id "
+        " AND i.accepted_at IS NULL AND i.revoked_at IS NULL "
+        " RETURNING i.id AS invitation_id, i.restaurant_id, i.employee_id"
+        "), created_session AS ("
+        " INSERT INTO auth_sessions(user_id, restaurant_id, membership_id, token_hash, "
+        " expires_at, ip_address, user_agent) "
+        " SELECT e.user_id, e.restaurant_id, e.membership_id, $3, "
+        " now() + ($6::bigint * interval '1 second'), NULLIF($4, '')::inet, NULLIF($5, '') "
+        " FROM linked_employee e JOIN accepted_invitation i "
+        " ON i.restaurant_id = e.restaurant_id AND i.employee_id = e.employee_id "
+        " RETURNING id, user_id, restaurant_id, membership_id, expires_at"
+        ") SELECT u.id::text AS user_id, u.display_name, e.employee_id::text, "
+        "e.restaurant_id::text, e.membership_id::text, r.name AS restaurant_name, "
+        "cs.id::text AS session_id, cs.expires_at::text "
+        "FROM created_session cs JOIN linked_employee e ON e.user_id = cs.user_id "
+        "JOIN users u ON u.id = cs.user_id "
+        "JOIN restaurants r ON r.id = cs.restaurant_id",
+        [response_callback, raw_session_token](
+            const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*response_callback, drogon::k409Conflict,
+                           "INVITATION_INVALID_OR_USED",
+                           "The invitation is expired, revoked, already used, or its phone number is already registered.");
+                return;
+            }
+            Json::Value result;
+            result["access_token"] = raw_session_token;
+            result["token_type"] = "Bearer";
+            result["expires_at"] = rows[0]["expires_at"].as<std::string>();
+            result["user"]["id"] = rows[0]["user_id"].as<std::string>();
+            result["user"]["display_name"] = rows[0]["display_name"].as<std::string>();
+            result["employee"]["id"] = rows[0]["employee_id"].as<std::string>();
+            result["membership"]["restaurant_id"] = rows[0]["restaurant_id"].as<std::string>();
+            result["membership"]["membership_id"] = rows[0]["membership_id"].as<std::string>();
+            result["membership"]["role"] = "employee";
+            result["membership"]["restaurant_name"] = rows[0]["restaurant_name"].as<std::string>();
+            result["next_step"] = "submit_job_position";
+            (*response_callback)(json_response(result, drogon::k201Created));
+        },
+        [response_callback](const std::exception_ptr &) {
+            send_error(*response_callback, drogon::k409Conflict,
+                       "INVITATION_ACCEPTANCE_FAILED",
+                       "The invitation could not be accepted. It may have expired, been used, or conflict with an existing account.");
+        },
+        invitation_hash, password_hash, session_hash, ip_address,
+        user_agent, ttl);
+}
+
 void logout(const drogon::HttpRequestPtr &request,
             ResponseCallback &&callback) {
     std::string token;
@@ -387,6 +502,13 @@ void register_auth_routes() {
             [](const drogon::HttpRequestPtr &request,
                ResponseCallback &&callback) {
                 login(request, std::move(callback));
+            },
+            {drogon::Post})
+        .registerHandler(
+            "/api/v1/auth/accept-employee-invitation",
+            [](const drogon::HttpRequestPtr &request,
+               ResponseCallback &&callback) {
+                accept_employee_invitation(request, std::move(callback));
             },
             {drogon::Post})
         .registerHandler(
