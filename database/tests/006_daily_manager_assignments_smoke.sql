@@ -11,6 +11,10 @@ DECLARE
     v_employee_membership_id uuid;
     v_employee_id uuid;
     v_profile_id uuid;
+    v_employee2_user_id uuid;
+    v_employee2_membership_id uuid;
+    v_employee2_id uuid;
+    v_profile2_id uuid;
     v_area_id uuid;
     v_roster_id uuid;
     v_assignment_id uuid;
@@ -47,6 +51,26 @@ BEGIN
         v_manager_membership_id, clock_timestamp()
     ) RETURNING id INTO v_profile_id;
 
+    INSERT INTO users(email, display_name)
+    VALUES ('daily-employee2@example.test', 'Daily Employee Two')
+    RETURNING id INTO v_employee2_user_id;
+
+    INSERT INTO restaurant_memberships(restaurant_id, user_id, role)
+    VALUES (v_restaurant_id, v_employee2_user_id, 'employee')
+    RETURNING id INTO v_employee2_membership_id;
+
+    INSERT INTO employees(restaurant_id, membership_id, employee_code, full_name)
+    VALUES (v_restaurant_id, v_employee2_membership_id, 'DAY-002', 'Daily Employee Two')
+    RETURNING id INTO v_employee2_id;
+
+    INSERT INTO employee_position_profiles(
+        restaurant_id, employee_id, position_code, status,
+        approved_by, approved_at
+    ) VALUES (
+        v_restaurant_id, v_employee2_id, 'waiter', 'active',
+        v_manager_membership_id, clock_timestamp()
+    ) RETURNING id INTO v_profile2_id;
+
     INSERT INTO restaurant_work_areas(
         restaurant_id, code, display_name, created_by, updated_by
     ) VALUES (
@@ -81,11 +105,11 @@ BEGIN
             restaurant_id, roster_id, employee_id, position_profile_id,
             position_code, work_area_id, position_number, assigned_by
         ) VALUES (
-            v_restaurant_id, v_roster_id, gen_random_uuid(), v_profile_id,
+            v_restaurant_id, v_roster_id, v_employee2_id, v_profile2_id,
             'waiter', v_area_id, 1, v_manager_membership_id
         );
         RAISE EXCEPTION 'Duplicate position slot was accepted';
-    EXCEPTION WHEN unique_violation OR foreign_key_violation THEN
+    EXCEPTION WHEN unique_violation THEN
         NULL;
     END;
 
