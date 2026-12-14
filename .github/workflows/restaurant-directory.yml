@@ -26,6 +26,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
 
       - name: Install Osmium
         run: |
@@ -73,5 +74,7 @@ jobs:
             echo "Directory snapshot is unchanged."
           else
             git commit -m "data: refresh Uzbekistan restaurant directory"
+            git fetch origin main
+            git rebase origin/main
             git push origin HEAD:main
           fi
