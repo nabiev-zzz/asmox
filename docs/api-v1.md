@@ -1,32 +1,36 @@
-# ASMOX API v1 — Attendance Contract
+# ASMOX API v1 — Attendance and Authentication Contract
 
-Status: design baseline. Authentication transport and production deployment configuration are not implemented yet.
+Status: design baseline. Authentication HTTP handlers and production deployment configuration are not implemented yet.
 
 ## API rules
 
 - Base path: `/api/v1`.
 - JSON request and response bodies use UTF-8.
 - The server determines the current time. Clients must not submit attendance timestamps.
-- The server derives the active restaurant and actor from the authenticated identity. A client-provided `restaurant_id` is never authoritative.
+- The server derives the active restaurant and actor from the authenticated session. A client-provided `restaurant_id` is never authoritative.
 - IDs are UUIDs. All tenant-owned reads and writes are scoped to the active restaurant.
 - Mutating attendance requests run in a database transaction.
 - Return stable machine-readable error codes; do not expose SQL errors, secrets, hashes, or stack traces.
 
-## Initial endpoints
-
-### Health
+## Health
 
 - `GET /health` — process liveness; no database guarantee.
-- `GET /ready` — readiness; must verify required dependencies before returning ready.
+- `GET /ready` — readiness; verifies PostgreSQL connectivity.
 
-### Identity
+## Authentication
 
-- `GET /api/v1/me` — authenticated user and active restaurant membership.
-- `POST /api/v1/auth/logout` — revoke the current session/token.
+The initial account credential contract is an email address or phone number plus a password. The phone/email verification and recovery channel must be finalized before public account creation is enabled.
 
-Login and session issuance are intentionally not specified until the account recovery and phone-verification policy is chosen.
+- `POST /api/v1/auth/login` — verifies the account password using Argon2id and creates an opaque 256-bit bearer session token. The raw token is returned once; only its SHA-256 digest is stored.
+- `POST /api/v1/auth/select-restaurant` — binds the authenticated session to one active restaurant membership after verifying that it belongs to the user and is active. A session with multiple memberships must explicitly select one before tenant-scoped operations.
+- `GET /api/v1/me` — returns the authenticated user and active membership; before selection it may return the user's available memberships.
+- `POST /api/v1/auth/logout` — revokes the current session immediately.
 
-### Shared scanner and employee credentials
+Use `Authorization: Bearer <session_token>` for protected routes. Session tokens are opaque random values, not self-contained JWTs. This allows immediate revocation and avoids trusting client-held role claims. Store only the SHA-256 token digest in `auth_sessions`; compare the digest on each authenticated request. Enforce expiry, user active state, session revocation, and active membership on every request. Never log the bearer token or password.
+
+Session lifetime, idle timeout, account recovery, phone OTP provider, and password reset policy remain production decisions. Do not enable public sign-up until verification and abuse controls are in place.
+
+## Shared scanner and employee credentials
 
 The provisional attendance flow is guard-operated scanning on a restaurant-owned/shared device. The employee presents their personal QR and enters their PIN themselves on that device. The UI must show the intended action (clock-in or clock-out) and ask the employee to confirm before submission. The server, not the client, determines the action from the employee's current session state.
 
@@ -37,20 +41,12 @@ The provisional attendance flow is guard-operated scanning on a restaurant-owned
 
 The scan challenge must be short-lived, single-use, bound to the restaurant, employee, scanner session, and intended action. Do not put employee IDs, names, phone numbers, or other personal data inside the QR payload. QR values must be cryptographically random and stored only as a SHA-256 digest. PINs must be stored using Argon2id (or an equivalent approved password hash) with per-credential salt. Never log raw QR tokens, PINs, or challenge secrets.
 
-### Employee attendance
+## Employee attendance
 
-- `POST /api/v1/attendance/clock-in`
-  - Input: `qr_token`, `pin`.
-  - The server hashes and resolves the QR token, checks it is active and unexpired, validates the PIN, checks employee and restaurant status, then creates an open session and a `clock_in` event atomically.
-  - Do not accept an employee ID or timestamp from the client.
-- `POST /api/v1/attendance/clock-out`
-  - Input: `qr_token`, `pin`.
-  - Resolve the credential to the employee on the server. Require exactly one active session. Set the server timestamp and add a `clock_out` event atomically.
-  - A missing active session is a conflict; never fabricate a clock-in.
 - `GET /api/v1/attendance/my` — employee's own attendance only.
 - `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view, subject to restaurant scope.
 
-### Guard review and corrections
+## Guard review and corrections
 
 - `POST /api/v1/attendance/{session_id}/reviews` — guard reports identity check or an exception. The guard cannot alter timestamps, pay rates, or approve payroll.
 - `POST /api/v1/attendance/{session_id}/adjustments` — authorized actor requests a correction with a reason.
@@ -86,8 +82,8 @@ Role permissions must be enforced on the server for every request. Hiding a butt
 ```json
 {
   "error": {
-    "code": "ATTENDANCE_SESSION_ALREADY_OPEN",
-    "message": "An active attendance session already exists."
+    "code": "UNAUTHENTICATED",
+    "message": "Authentication is required."
   }
 }
 ```
@@ -96,6 +92,10 @@ Initial error codes:
 - `UNAUTHENTICATED`
 - `FORBIDDEN`
 - `INVALID_CREDENTIAL`
+- `SESSION_EXPIRED`
+- `SESSION_REVOKED`
+- `RESTAURANT_MEMBERSHIP_REQUIRED`
+- `INVALID_RESTAURANT_MEMBERSHIP`
 - `CREDENTIAL_REVOKED`
 - `CREDENTIAL_EXPIRED`
 - `ATTENDANCE_SESSION_ALREADY_OPEN`
@@ -112,7 +112,8 @@ Initial error codes:
 
 ## Decisions still required before production
 
-- Employee account login and recovery (phone OTP, password, or another method).
+- Phone verification and account recovery provider/process.
+- Session lifetime and idle timeout.
 - Whether the guard scans the employee's QR on a shared device, or the employee scans a restaurant QR on their own phone.
 - Whether a PIN is entered by the employee or checked by the guard.
 - Break treatment, overtime rules, rounding, and final payroll approval.
