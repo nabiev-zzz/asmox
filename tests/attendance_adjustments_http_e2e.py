@@ -157,6 +157,60 @@ def main():
 
         check(ready, "HTTP server starts and PostgreSQL readiness succeeds")
 
+        status, body = request("GET", "/api/v1/restaurants")
+        expect(status, 200, body, "Public restaurant directory is available")
+        check(any(x["restaurant_id"] == RESTAURANT for x in body["restaurants"]),
+              "Public directory lists active restaurants only")
+
+        status, body = request(
+            "POST", "/api/v1/auth/register-owner",
+            payload={
+                "full_name": "E2E Restaurant Owner",
+                "restaurant_name": "E2E Owner Restaurant",
+                "email": "owner-signup@asmox.test",
+                "phone": "+998991234567",
+                "password": "OwnerSignupPassword123!"
+            }
+        )
+        expect(status, 201, body, "Restaurant owner can create a restaurant account")
+        owner_token = body["access_token"]
+        check(body["memberships"][0]["role"] == "owner",
+              "Owner role is assigned by the backend, not by a client role field")
+        check(body["memberships"][0]["restaurant_name"] == "E2E Owner Restaurant",
+              "Owner registration creates and links the new restaurant")
+        status, owner_me = request("GET", "/api/v1/me", owner_token)
+        expect(status, 200, owner_me, "New owner receives a valid authenticated session")
+        check(owner_me["membership"]["role"] == "owner",
+              "New owner session resolves to the owner profile")
+
+        status, body = request(
+            "POST", "/api/v1/auth/register-employee",
+            payload={
+                "full_name": "E2E Self Registered Employee",
+                "email": "employee-signup@asmox.test",
+                "phone": "+998991234568",
+                "password": "EmployeeSignupPassword123!",
+                "restaurant_id": RESTAURANT
+            }
+        )
+        expect(status, 201, body, "Employee can self-register at a selected restaurant")
+        employee_signup_token = body["access_token"]
+        check(body["memberships"][0]["role"] == "employee",
+              "Employee registration cannot self-assign manager or guard role")
+        status, employee_me = request("GET", "/api/v1/me", employee_signup_token)
+        expect(status, 200, employee_me, "Self-registered employee receives an authenticated session")
+        check(employee_me["membership"]["role"] == "employee",
+              "Employee session is linked to the selected restaurant as employee")
+        self_employee_count = query_scalar(
+            "SELECT count(*) FROM employees e "
+            "JOIN restaurant_memberships rm ON rm.id=e.membership_id "
+            f"WHERE rm.restaurant_id='{RESTAURANT}' "
+            "AND rm.user_id=(SELECT id FROM users WHERE email='employee-signup@asmox.test')"
+        )
+        check(self_employee_count == "1",
+              "Employee registration creates exactly one employee profile")
+
+
         status, body = request(
             "POST", "/api/v1/guard/employee-qr", MANAGER_TOKEN,
             {"employee_id": EMPLOYEE_ID}
