@@ -48,7 +48,6 @@ void configureDatabase() {
     config.characterSet = "UTF-8";
     config.timeout = 5.0;
     config.autoBatch = false;
-    config.reconnectInterval = 1.0;
 
     drogon::app().addDbClient(config);
 }
