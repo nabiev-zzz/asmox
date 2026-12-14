@@ -72,7 +72,7 @@ export default function HomePage() {
   const [loginPassword, setLoginPassword] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register" | "invite" | "employee-invite">("login");
   const [registerRole, setRegisterRole] = useState<"owner" | "employee">("owner");
-  const [loginRole, setLoginRole] = useState<"manager" | "employee">("manager");
+  const [loginRole, setLoginRole] = useState<"owner" | "manager" | "employee">("owner");
   const [publicRestaurants, setPublicRestaurants] = useState<{ restaurant_id: string; name: string; region?: string; district?: string; address?: string; category?: string; is_claimed?: boolean }[]>([]);
   const [restaurantSearch, setRestaurantSearch] = useState("");
   const [restaurantLoading, setRestaurantLoading] = useState(false);
@@ -218,12 +218,14 @@ export default function HomePage() {
     try {
       const result = await api("auth/login", { method: "POST", body: JSON.stringify({ identifier: loginIdentifier.trim(), password: loginPassword }) });
       const available = (result.memberships || []) as Membership[];
-      const acceptedRoles = loginRole === "manager" ? ["owner", "manager"] : ["employee", "guard"];
+      const acceptedRoles = loginRole === "owner" ? ["owner"] : loginRole === "manager" ? ["manager"] : ["employee", "guard"];
       if (!available.some(item => acceptedRoles.includes(item.role))) {
         await api("auth/logout", { method: "POST", body: "{}" }).catch(() => undefined);
-        throw new Error(loginRole === "manager"
-          ? "Bu Owner yoki Manager profili emas. Ishchi bo‘lsangiz, Ishchi kirishini tanlang."
-          : "Bu akkaunt Ishchi yoki Qorovul profili emas. Manager bo‘lsangiz, Manager kirishini tanlang.");
+        throw new Error(loginRole === "owner"
+          ? "Bu Owner akkaunti emas. Manager yoki Ishchi bo‘lsangiz, tegishli kirish turini tanlang."
+          : loginRole === "manager"
+            ? "Bu Manager akkaunti emas. Owner yoki Ishchi bo‘lsangiz, tegishli kirish turini tanlang."
+            : "Bu akkaunt Ishchi yoki Qorovul profili emas. Owner yoki Manager bo‘lsangiz, tegishli kirish turini tanlang.");
       }
       await finishLogin(result);
     } catch (e) { setError(e instanceof Error ? e.message : "Kirish amalga oshmadi."); }
@@ -615,6 +617,7 @@ export default function HomePage() {
               <h2>Akkauntga kirish</h2>
               <p className="muted">Profilingizni tanlang va akkaunt ma’lumotlarini kiriting.</p>
               <div className="auth-tabs role-tabs" aria-label="Kirish profili">
+                <button type="button" className={loginRole === "owner" ? "auth-tab active" : "auth-tab"} onClick={() => { setLoginRole("owner"); setError(""); }}>Owner</button>
                 <button type="button" className={loginRole === "manager" ? "auth-tab active" : "auth-tab"} onClick={() => { setLoginRole("manager"); setError(""); }}>Manager</button>
                 <button type="button" className={loginRole === "employee" ? "auth-tab active" : "auth-tab"} onClick={() => { setLoginRole("employee"); setError(""); }}>Ishchi</button>
               </div>
@@ -622,7 +625,7 @@ export default function HomePage() {
               <label>Parol<input autoComplete="current-password" type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} placeholder="Parolingiz" required /></label>
               {error && <div className="alert error">{error}</div>}
               {notice && <div className="alert success">{notice}</div>}
-              <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : (loginRole === "manager" ? "Manager sifatida kirish" : "Ishchi sifatida kirish")} <span>→</span></button>
+              <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : (loginRole === "owner" ? "Owner sifatida kirish" : loginRole === "manager" ? "Manager sifatida kirish" : "Ishchi sifatida kirish")} <span>→</span></button>
             </form>
           ) : authMode === "employee-invite" ? (
             <form onSubmit={acceptEmployeeInvitation}>
