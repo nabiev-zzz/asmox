@@ -93,6 +93,15 @@ BEGIN
      WHERE restaurant_id=v_restaurant AND adjustment_id=v_adjustment;
     IF v_count <> 2 THEN RAISE EXCEPTION 'Decision history was not appended'; END IF;
 
+    BEGIN
+        UPDATE attendance_adjustment_history
+           SET snapshot = '{}'::jsonb
+         WHERE restaurant_id=v_restaurant AND adjustment_id=v_adjustment;
+        RAISE EXCEPTION 'Attendance correction history was mutable';
+    EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM <> 'Attendance adjustment history is append-only' THEN RAISE; END IF;
+    END;
+
     SELECT count(*) INTO v_count FROM attendance_events
      WHERE restaurant_id=v_restaurant AND session_id=v_session;
     IF v_count <> v_event_count THEN
@@ -114,6 +123,11 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
         RAISE EXCEPTION 'Manager rejection failed: %', SQLERRM;
     END;
+
+    SELECT count(*) INTO v_count FROM attendance_adjustment_history
+     WHERE restaurant_id=v_restaurant AND adjustment_id=v_reject_adjustment
+       AND action IN ('requested','rejected');
+    IF v_count <> 2 THEN RAISE EXCEPTION 'Rejected correction decision history was not recorded'; END IF;
 
     IF (SELECT clock_in_at FROM attendance_sessions WHERE id=v_reject_session)
        IS DISTINCT FROM v_original_clock_in
