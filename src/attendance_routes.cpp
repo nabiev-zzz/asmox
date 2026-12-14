@@ -800,13 +800,16 @@ void decide_manager_attendance_adjustment(const drogon::HttpRequestPtr &request,
         ") "
         "SELECT result.adjustment_id::text AS adjustment_id, "
         "result.resulting_status, result.decided_at::text AS decided_at, "
-        "result.session_id::text AS session_id, a.clock_in_at::text AS applied_clock_in, "
-        "a.clock_out_at::text AS applied_clock_out "
+        "result.session_id::text AS session_id, "
+        "COALESCE(adj.proposed_clock_in, sess.clock_in_at)::text AS applied_clock_in, "
+        "COALESCE(adj.proposed_clock_out, sess.clock_out_at)::text AS applied_clock_out "
         "FROM actor s "
         "CROSS JOIN LATERAL decide_attendance_adjustment("
         "s.restaurant_id, s.membership_id, $2::uuid, $3::text, NULLIF($4, '')) result "
-        "JOIN attendance_sessions a ON a.restaurant_id = s.restaurant_id "
-        " AND a.id = result.session_id",
+        "JOIN attendance_adjustments adj ON adj.restaurant_id = s.restaurant_id "
+        " AND adj.id = result.adjustment_id "
+        "JOIN attendance_sessions sess ON sess.restaurant_id = s.restaurant_id "
+        " AND sess.id = result.session_id",
         [cb](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 error(*cb, drogon::k409Conflict, "ATTENDANCE_ADJUSTMENT_DECISION_CONFLICT",
