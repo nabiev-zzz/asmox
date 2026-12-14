@@ -11,6 +11,8 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 5. `005_employee_position_profiles.sql`
 6. `006_daily_manager_assignments.sql`
 7. `007_work_area_multi_staff.sql`
+8. `008_daily_employee_off_status.sql`
+9. `009_daily_employee_status_immutable.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
@@ -21,11 +23,13 @@ The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 - Confirmed initial job roles: runner and waiter. Additional job titles must be confirmed.
 - Restaurant-configurable work areas/stations: Mangal, Bar, Salat, Razdacha, halls and other stations.
 - One daily roster per restaurant-local work date, controlled by an active owner/manager.
-- Manager selects each employee's approved job profile and the work area for that day.
+- Manager assigns daily work areas only to runner and waiter employees; other job roles are outside the manager's daily station-allocation workflow.
+- Manager sets each employee's day status to `active` or `off` for each restaurant-local date. `off` is a day-specific rest status, not a change to employment status; returning to work is recorded as `active`.
 - Any number of employees can share the same work area on the same date; no numbered station slot or one-person capacity limit.
 - One daily assignment per employee per roster.
 - Draft, published and closed roster states.
 - Append-only history for each assignment create/update/delete, including manager identity and old/new values.
+- Append-only history for daily `active`/`off` status changes; status rows cannot be deleted.
 - QR/PIN credentials, single-use scan challenges and atomic attendance workflows.
 - Effective-dated pay rates, payroll snapshots and audit records.
 
@@ -34,12 +38,13 @@ The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 1. Derive restaurant and actor from authenticated session; never trust client-supplied restaurant or manager IDs.
 2. All tenant-owned reads and writes must be restaurant-scoped.
 3. Only active owners/managers may manage work areas, create/edit/publish/close daily rosters or assign employees.
-4. Employees cannot self-assign or modify their daily work area. They can read only their own daily assignment.
-5. Only approved active employee job-role profiles can be assigned to a daily roster.
-6. Work areas are not job titles. Multiple employees may share one station; do not introduce a hidden single-person capacity.
-7. Daily work dates use the restaurant's configured IANA timezone; timestamps use server/database clock.
-8. Assignment changes are recorded in append-only history.
-9. Attendance timestamps are generated server-side; QR tokens are stored only as hashes; PINs use Argon2id.
-10. Do not calculate payroll from unapproved or incomplete sessions. Break pay, overtime, rounding and approval policy require explicit product decisions.
+4. Only runner and waiter profiles may receive daily work-area assignments. Other employee roles are not assigned by the manager's daily station roster.
+5. Employees cannot self-assign or modify their daily work area or day status. They can read only their own daily assignment and status.
+6. Only approved active runner/waiter job-role profiles can be assigned to a daily work-area roster.
+7. Work areas are not job titles. Multiple employees may share one station; do not introduce a hidden single-person capacity.
+8. Daily work dates use the restaurant's configured IANA timezone; timestamps use server/database clock.
+9. Assignment and day-status changes are recorded in append-only history.
+10. Attendance timestamps are generated server-side; QR tokens are stored only as hashes; PINs use Argon2id.
+11. Do not calculate payroll from unapproved or incomplete sessions. Break pay, overtime, rounding and approval policy require explicit product decisions.
 
 Treat applied migrations as immutable. Add a new numbered migration for future changes.
