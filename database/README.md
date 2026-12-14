@@ -21,6 +21,7 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 15. `015_work_area_catalog_guards.sql`
 16. `016_employee_position_profile_history.sql`
 17. `017_reapply_rejected_position_profile.sql`
+18. `018_employee_invitations.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
