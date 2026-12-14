@@ -85,7 +85,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `016_employee_position_profile_history.sql`. Employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. Full employee account onboarding/invitation, protected attendance handlers and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `017_reapply_rejected_position_profile.sql`. Employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. Full employee account onboarding/invitation, protected attendance handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
