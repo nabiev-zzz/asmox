@@ -1,4 +1,4 @@
-name: C++ domain checks
+name: C++ domain and credential checks
 
 on:
   push:
@@ -6,12 +6,14 @@ on:
       - "src/**"
       - "include/**"
       - "tests/**"
+      - "CMakeLists.txt"
       - ".github/workflows/cpp-domain.yml"
   pull_request:
     paths:
       - "src/**"
       - "include/**"
       - "tests/**"
+      - "CMakeLists.txt"
       - ".github/workflows/cpp-domain.yml"
 
 jobs:
@@ -24,9 +26,13 @@ jobs:
       - name: Install OpenSSL development headers
         run: sudo apt-get update && sudo apt-get install --yes libssl-dev
 
-      - name: Compile attendance rules and tests
+      - name: Compile attendance and credential security tests
         run: |
-          g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror             -Iinclude             src/attendance_rules.cpp tests/attendance_rules_test.cpp             -o /tmp/asmox-domain-tests
+          g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror \
+            -Iinclude \
+            src/attendance_rules.cpp src/credential_security.cpp \
+            tests/attendance_rules_test.cpp tests/credential_security_test.cpp \
+            -lcrypto -o /tmp/asmox-domain-tests
 
-      - name: Run attendance domain tests
-        run: /tmp/asmox-attendance-tests
+      - name: Run domain and credential security tests
+        run: /tmp/asmox-domain-tests
