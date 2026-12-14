@@ -74,3 +74,16 @@ cmake --build build
 ```
 
 CI: [PostgreSQL integration checks](https://github.com/nabiev-zzz/asmox/actions/runs/49271345678) · [C++ security/domain checks](https://github.com/nabiev-zzz/asmox/actions/runs/49272015151)
+
+
+## Web frontend
+
+A responsive Next.js frontend is in [web/](web/README.md). It includes owner/manager dashboards, attendance review, daily OFF/ACTIVE controls, employee invitations, position approvals, work-area catalog, guard QR credential management, and employee self-service.
+
+The frontend proxies API requests server-side and keeps opaque session tokens in an HttpOnly cookie. Configure `ASMOX_API_URL` in the web hosting environment. Do not expose database credentials in frontend configuration.
+
+## CI
+
+- C++ backend and security tests
+- PostgreSQL migrations, database smoke tests and live HTTP attendance end-to-end tests
+- Next.js TypeScript and production build checks
