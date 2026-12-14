@@ -170,6 +170,14 @@ def main():
         expect(status, 200, body, "Restaurant directory search handles empty results")
         check(body["restaurants"] == [],
               "Restaurant directory returns no unrelated records for a non-match")
+        status, body = request("GET", "/api/v1/restaurants?q=ASMOX%20Directory%20Seed%20Test")
+        expect(status, 200, body, "Imported directory snapshot is available to public search")
+        imported_place = next((x for x in body["restaurants"] if x["name"] == "ASMOX Directory Seed Test"), None)
+        check(imported_place is not None, "Startup importer inserts the OpenStreetMap fixture")
+        check(imported_place["region"] == "Toshkent" and imported_place["district"] == "Yunusobod",
+              "Imported directory metadata includes region and district")
+        check(imported_place["is_claimed"] is False,
+              "Imported restaurants remain unclaimed until an owner verifies ownership")
 
         status, body = request(
             "POST", "/api/v1/auth/register-owner",
