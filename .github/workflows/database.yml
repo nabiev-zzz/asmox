@@ -56,6 +56,7 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/014_assignment_audit_reassignment.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/015_work_area_catalog_guards.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/016_employee_position_profile_history.sql
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/017_reapply_rejected_position_profile.sql
 
       - name: Run database smoke tests
         env:
