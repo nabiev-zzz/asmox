@@ -24,7 +24,7 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Repository status
 
-This repository contains the initial C++ backend scaffold and PostgreSQL schema. The initial database migration and smoke tests pass in GitHub Actions using PostgreSQL 16. Authentication, QR verification, attendance HTTP endpoints, and payroll calculations remain to be implemented.
+This repository contains the initial C++ backend scaffold and PostgreSQL schema. The initial database migration and smoke tests pass in GitHub Actions using PostgreSQL 16. Authentication, Argon2id PIN verification, QR scan HTTP endpoints, and payroll calculations remain to be implemented. Database migrations now include short-lived scan challenges and atomic QR clock-in/clock-out functions; PostgreSQL CI is being extended to exercise the complete database workflow.
 
 ## Security principles
 
