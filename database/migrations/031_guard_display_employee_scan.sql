@@ -65,7 +65,7 @@ BEGIN
        AND rm.role = 'guard'
        AND rm.is_active = true
        AND r.is_active = true
-     FOR UPDATE OF rm;
+     FOR UPDATE OF r;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'GUARD_ACCESS_REQUIRED' USING ERRCODE = '42501';
     END IF;
@@ -151,7 +151,7 @@ BEGIN
        AND q.token_hash = p_token_hash
        AND q.revoked_at IS NULL
        AND q.expires_at > v_now
-     FOR SHARE OF q;
+     FOR SHARE OF q, gm;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'GUARD_QR_INVALID_OR_EXPIRED' USING ERRCODE = 'P0002';
     END IF;
