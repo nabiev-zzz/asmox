@@ -31,6 +31,13 @@ Session tokens are opaque random values, not JWTs. The login response lists acti
 
 At registration an employee records their job role. The confirmed role codes currently available in the schema include `runner` (Ranner) and `waiter` (Ofitsiant). Work areas such as Mangal, Bar, Salat and Razdacha are not job titles. Other employee roles are not part of the manager's daily work-area assignment flow. A selected job profile remains pending until an active owner/manager approves it. Attendance and payroll remain attached to the shared employee identity.
 
+Manager approval endpoints (implemented):
+- `GET /api/v1/manager/position-approvals` — lists pending position-profile requests for the authenticated restaurant, including employee identity, selected role and submitted profile data.
+- `PATCH /api/v1/manager/position-approvals` — accepts `{ "profile_id": "uuid", "decision": "approve" }` or `{ "profile_id": "uuid", "decision": "reject", "reason": "..." }`. Rejection requires a reason of at least 3 characters. Only a pending profile can receive one decision.
+- Every submission and manager decision is recorded in append-only `employee_position_profile_history`. Submitted profile details cannot be edited after submission and a decision cannot be overwritten.
+- Both endpoints require an active owner/manager session and are restaurant-scoped.
+
+
 ### Work areas and manager-controlled daily assignment
 
 A work area is a station/location where work is performed, not a job title. Examples include:
@@ -72,7 +79,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `015_work_area_catalog_guards.sql`. Manager work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented; employee registration, protected attendance handlers and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `016_employee_position_profile_history.sql`. Manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented; employee self-registration, protected attendance handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
