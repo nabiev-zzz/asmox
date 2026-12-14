@@ -65,6 +65,9 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/022_allow_qr_clockout_transition.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/migrations/023_attendance_adjustment_integrity.sql
 
+      - name: Confirm adjustment migration is included
+        run: grep -q 'attendance_adjustments_restaurant_id_id_uq' database/migrations/023_attendance_adjustment_integrity.sql
+
       - name: Run database smoke tests
         env:
           PGPASSWORD: asmox_test_password
