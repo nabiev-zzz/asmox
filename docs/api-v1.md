@@ -109,7 +109,6 @@ Employee credential and scanner endpoints (implemented):
 - QR credentials can be rotated; old QR credentials are revoked. A single active QR and PIN credential are allowed per employee.
 
 Not yet implemented:
-- `GET /api/v1/attendance/my` — employee's own attendance history.
 - Manager attendance history, exception reviews and correction approvals.
 - `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view within the active restaurant.
 - `POST /api/v1/attendance/{session_id}/reviews` — reports an exception; guard cannot change timestamps or pay rates.
