@@ -329,11 +329,12 @@ void login(const drogon::HttpRequestPtr &request,
 
 void list_public_restaurants(const drogon::HttpRequestPtr &,
                             ResponseCallback &&callback) {
+    auto response_callback =
+        std::make_shared<ResponseCallback>(std::move(callback));
     drogon::app().getDbClient()->execSqlAsync(
         "SELECT id::text, name FROM restaurants "
         "WHERE is_active = true ORDER BY lower(name) LIMIT 200",
-        [callback = std::make_shared<ResponseCallback>(std::move(callback))](
-            const drogon::orm::Result &rows) {
+        [response_callback](const drogon::orm::Result &rows) {
             Json::Value result;
             result["restaurants"] = Json::arrayValue;
             for (const auto &row : rows) {
@@ -342,11 +343,10 @@ void list_public_restaurants(const drogon::HttpRequestPtr &,
                 item["name"] = row["name"].as<std::string>();
                 result["restaurants"].append(item);
             }
-            (*callback)(json_response(result, drogon::k200OK));
+            (*response_callback)(json_response(result, drogon::k200OK));
         },
-        [callback = std::make_shared<ResponseCallback>(std::move(callback))](
-            const std::exception_ptr &) {
-            send_error(*callback, drogon::k500InternalServerError,
+        [response_callback](const std::exception_ptr &) {
+            send_error(*response_callback, drogon::k500InternalServerError,
                        "RESTAURANT_LIST_UNAVAILABLE",
                        "Restoranlar ro‘yxatini yuklab bo‘lmadi.");
         });
