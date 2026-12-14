@@ -163,7 +163,7 @@ def main():
         status, body = request(
             "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
             {"session_id": APPROVE_SESSION,
-             "proposed_clock_out": "2026-12-14T17:00:00+05:00",
+             "proposed_clock_out": (APPROVED_CLOCK_IN + timedelta(hours=2)).isoformat(),
              "reason": "Duplicate request"}
         )
         expect(status, 409, body, "Duplicate pending correction is rejected")
