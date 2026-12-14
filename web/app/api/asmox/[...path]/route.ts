@@ -11,7 +11,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
   const backendPath = `${API_ORIGIN}/api/${path.map(encodeURIComponent).join("/")}`;
   const cookieStore = await cookies();
   const session = cookieStore.get(COOKIE_NAME)?.value;
-  const isLogin = ["v1/auth/login", "v1/auth/register-owner", "v1/auth/register-employee", "v1/auth/accept-role-invitation"].includes(path.join("/"));
+  const isLogin = ["v1/auth/login", "v1/auth/register-owner", "v1/auth/register-employee", "v1/auth/accept-role-invitation", "v1/auth/accept-employee-invitation"].includes(path.join("/"));
   const isLogout = path.join("/") === "v1/auth/logout";
 
   const headers = new Headers();
