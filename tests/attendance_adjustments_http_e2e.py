@@ -212,6 +212,14 @@ def main():
             f"AND revoked_at IS NULL"
         )
         check(qr_credential_count == "1", "Issued QR matches the active employee credential")
+        direct_challenge_hash = hashlib.sha256(("e" * 64).encode()).hexdigest()
+        direct_challenge_id = query_scalar(
+            f"SELECT challenge_id::text FROM issue_attendance_scan_challenge("
+            f"'{RESTAURANT}'::uuid, '{GUARD_MEMBER}'::uuid, "
+            f"'{qr_hash}'::char(64), '{guard_hash}'::char(64), "
+            f"'{direct_challenge_hash}'::char(64))"
+        )
+        check(bool(direct_challenge_id), "Database accepts guard QR scan challenge")
 
         status, body = request(
             "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
