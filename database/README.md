@@ -17,6 +17,7 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 11. `011_grant_daily_status_function.sql`
 12. `012_atomic_daily_roster_assignments.sql`
 13. `013_off_removes_daily_assignment.sql`
+14. `014_assignment_audit_reassignment.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
