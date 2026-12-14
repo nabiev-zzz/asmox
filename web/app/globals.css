@@ -26,3 +26,20 @@
 .auth-card>form input:focus{border-color:#63b99b;box-shadow:0 0 0 3px #63b99b20}
 .auth-card>form .small{font-size:10px;margin:8px 0}
 @media(max-width:700px){.auth-tabs{margin-top:14px}}
+
+
+/* Guard-displayed QR attendance and employee camera scanner */
+.guard-qr-panel { display: flex; flex-direction: column; align-items: stretch; }
+.guard-qr-code { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px; margin: 14px 0; border: 1px solid var(--line, #e5e7eb); border-radius: 18px; background: #fff; }
+.guard-qr-code svg { display: block; width: min(100%, 260px); height: auto; }
+.guard-qr-code small { color: #64748b; font-size: 12px; }
+.qr-placeholder { min-height: 300px; display: grid; place-items: center; margin: 14px 0; border: 1px dashed #64748b; border-radius: 18px; color: #64748b; }
+.scanner-shell { display: flex; flex-direction: column; gap: 14px; max-width: 520px; }
+.employee-qr-scanner { width: 100%; max-width: 520px; overflow: hidden; border-radius: 16px; }
+.employee-qr-scanner > div:first-child { width: 100%; }
+.employee-qr-scanner video { width: 100% !important; border-radius: 12px; object-fit: cover; }
+.employee-qr-scanner p { margin: 10px 0; }
+@media (max-width: 640px) {
+  .guard-qr-code { padding: 14px; }
+  .guard-qr-code svg { width: min(100%, 230px); }
+}
