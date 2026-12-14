@@ -726,15 +726,29 @@ export default function HomePage() {
             </section>
           </div>}
 
-          {isEmployee && section === "my" && <>
-            <div className="metric-grid three"><Metric label="Bugungi holat" value={statusLabel(myDay.status || "—")} detail="Manager belgilagan kunlik status" icon="◷" /><Metric label="Ish joyi" value={myAssignment.work_area_name || "—"} detail="Faqat Runner / Ofitsiant uchun" icon="⌂" tone="teal" /><Metric label="Davomat yozuvlari" value={myAttendance.length} detail="Shaxsiy tarix" icon="▤" tone="blue" /></div>
-            <section className="panel">
-              <div className="panel-head"><div><span className="eyebrow">KELISH / KETISH</span><h3>Davomat QR-kodini skanerlash</h3></div><span className="role-lock">EMPLOYEE</span></div>
-              <p className="muted">Qorovul ekranidagi QR-kodni skanerlang. Tizim bugungi holatingizga qarab kelish yoki ketish vaqtini avtomatik qayd etadi.</p>
-              {!scannerOpen ? <button className="primary" disabled={busy} onClick={() => { setError(""); setScannerOpen(true); }}>Kamerani ochish <span>→</span></button> : <div className="scanner-shell"><EmployeeQrScanner onScan={handleEmployeeQrScan} onError={handleScannerError} /><button className="secondary" disabled={busy} onClick={() => setScannerOpen(false)}>Skanerni yopish</button></div>}
-            </section>
-            <section className="panel"><div className="panel-head"><div><span className="eyebrow">SHAXSIY DAVOMAT</span><h3>Oxirgi ish sessiyalari</h3></div></div><AttendanceTable rows={myAttendance.map((x:AnyRecord)=>({...x,employee:{full_name:displayName}}))} /><div className="panel-note">Davomatni xodim o‘zi o‘zgartira olmaydi. Xato bo‘lsa, Managerga murojaat qiling.</div></section>
-          </>}
+          {isEmployee && section === "my" && (() => {
+            const code = String(myAssignment.position_code || myAssignment.assignment?.position_code || myDay.position_code || "runner").toLowerCase();
+            const position = code === "waiter" ? "Ofitsiant" : code === "runner" ? "Runner" : (myAssignment.position_name || myAssignment.assignment?.position_name || "Ishchi");
+            const area = myAssignment.work_area_name || myAssignment.assignment?.work_area_name || "";
+            const note = myAssignment.note || myAssignment.assignment?.note || "";
+            return <>
+              <section className="employee-welcome">
+                <div className="employee-welcome-copy"><span className="eyebrow">SHAXSIY ISH KABINETI</span><h2>{position} kabineti</h2><p>{me.membership?.restaurant_name || "Restoran"} · Bugungi ish ma’lumotlaringiz</p></div>
+                <span className={`position-chip ${code === "waiter" ? "waiter" : "runner"}`}>{position}</span>
+              </section>
+              <section className="workplace-card">
+                <div className="workplace-icon">⌖</div>
+                <div className="workplace-main"><span className="eyebrow">BUGUNGI BIRIKTIRILGAN ISH JOYI</span><h3>{area || "Ish joyi hali belgilanmagan"}</h3><p>{area ? "Manager tomonidan bugungi smena uchun biriktirilgan joy." : "Ish joyingiz Manager kunlik smenani e’lon qilgach shu yerda ko‘rinadi."}</p>{note && <small>Izoh: {note}</small>}</div>
+                <span className="workplace-status">{area ? "BIRIKTIRILGAN" : "KUTILMOQDA"}</span>
+              </section>
+              <div className="metric-grid employee-metrics">
+                <Metric label="Bugungi holat" value={statusLabel(myDay.status || "—")} detail="Manager belgilagan kunlik status" icon="◷" />
+                <Metric label="Davomat yozuvlari" value={myAttendance.length} detail="Shaxsiy ish tarixi" icon="▤" tone="blue" />
+              </div>
+              <section className="panel"><div className="panel-head"><div><span className="eyebrow">KELISH / KETISH</span><h3>Davomat QR-kodini skanerlash</h3></div><span className="role-lock">EMPLOYEE</span></div><p className="muted">Qorovul ekranidagi QR-kodni skanerlang. Tizim bugungi holatingizga qarab kelish yoki ketish vaqtini avtomatik qayd etadi.</p>{!scannerOpen ? <button className="primary" disabled={busy} onClick={() => { setError(""); setScannerOpen(true); }}>Kamerani ochish <span>→</span></button> : <div className="scanner-shell"><EmployeeQrScanner onScan={handleEmployeeQrScan} onError={handleScannerError} /><button className="secondary" disabled={busy} onClick={() => setScannerOpen(false)}>Skanerni yopish</button></div>}</section>
+              <section className="panel"><div className="panel-head"><div><span className="eyebrow">SHAXSIY DAVOMAT</span><h3>Oxirgi ish sessiyalari</h3></div></div><AttendanceTable rows={myAttendance.map((x:AnyRecord)=>({...x,employee:{full_name:displayName}}))} /><div className="panel-note">Davomatni xodim o‘zi o‘zgartira olmaydi. Xato bo‘lsa, Managerga murojaat qiling.</div></section>
+            </>;
+          })()}
           <footer className="page-footer"><span>ASMOX · Restaurant Operations</span><span>Secure workspace · v0.1</span></footer>
         </div>
       </section>
