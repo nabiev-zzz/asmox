@@ -24,6 +24,7 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 18. `018_employee_invitations.sql`
 19. `019_attendance_credentials_and_pin_lockout.sql`
 20. `020_attendance_respects_off_days.sql`
+21. `021_manager_attendance_decisions.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
