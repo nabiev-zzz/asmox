@@ -1,0 +1,348 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+
+type AnyRecord = Record<string, any>;
+type Membership = { membership_id: string; restaurant_id: string; role: string; restaurant_name: string };
+type Section = "overview" | "attendance" | "roster" | "employees" | "approvals" | "areas" | "qr" | "my";
+
+async function api(path: string, init: RequestInit = {}) {
+  const response = await fetch(`/api/asmox/v1/${path.replace(/^\//, "")}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init.headers || {}) },
+    cache: "no-store"
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error?.message || data?.message || `So‘rov bajarilmadi (${response.status})`);
+  }
+  return data;
+}
+
+function todayLocal() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+function formatTime(value?: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("uz-UZ", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+}
+function duration(seconds = 0) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return `${h} soat ${m} daq.`;
+}
+function statusLabel(status: string) {
+  const labels: Record<string, string> = {
+    approved: "Tasdiqlangan", pending_approval: "Tasdiq kutilmoqda",
+    needs_review: "Tekshiruv kerak", rejected: "Rad etilgan",
+    active: "Faoliyatda", off: "Dam / OFF", draft: "Qoralama",
+    published: "E’lon qilingan", closed: "Yopilgan"
+  };
+  return labels[status] || status || "—";
+}
+function roleLabel(role: string) {
+  return ({ owner: "Boshliq", manager: "Manager", guard: "Qorovul", employee: "Xodim" } as Record<string, string>)[role] || role;
+}
+
+export default function HomePage() {
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [me, setMe] = useState<AnyRecord | null>(null);
+  const [memberships, setMemberships] = useState<Membership[]>([]);
+  const [pendingRestaurant, setPendingRestaurant] = useState("");
+  const [section, setSection] = useState<Section>("overview");
+  const [workDate, setWorkDate] = useState(todayLocal());
+  const [attendance, setAttendance] = useState<AnyRecord>({ summary: {}, sessions: [] });
+  const [roster, setRoster] = useState<AnyRecord>({ roster: {}, employees: [], work_areas: [] });
+  const [invitations, setInvitations] = useState<AnyRecord[]>([]);
+  const [approvals, setApprovals] = useState<AnyRecord[]>([]);
+  const [areas, setAreas] = useState<AnyRecord[]>([]);
+  const [myAttendance, setMyAttendance] = useState<AnyRecord[]>([]);
+  const [myDay, setMyDay] = useState<AnyRecord>({});
+  const [myAssignment, setMyAssignment] = useState<AnyRecord>({});
+  const [loginIdentifier, setLoginIdentifier] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [employeeForm, setEmployeeForm] = useState({ employee_code: "", full_name: "", phone: "" });
+  const [newInvitation, setNewInvitation] = useState<AnyRecord | null>(null);
+  const [newArea, setNewArea] = useState({ code: "", name: "" });
+  const [guardEmployeeId, setGuardEmployeeId] = useState("");
+  const [qrCredential, setQrCredential] = useState<AnyRecord | null>(null);
+  const [revokeId, setRevokeId] = useState("");
+  const [rejectReason, setRejectReason] = useState("");
+
+  const role = me?.membership?.role || "";
+  const isManager = role === "owner" || role === "manager";
+  const isGuard = role === "guard";
+  const isEmployee = role === "employee";
+  const displayName = me?.user?.display_name || "ASMOX foydalanuvchisi";
+
+  const loadIdentity = useCallback(async () => {
+    try {
+      const result = await api("me");
+      setMe(result);
+      if (result.membership?.role) {
+        setMemberships([{ membership_id: result.membership.membership_id, restaurant_id: result.membership.restaurant_id, role: result.membership.role, restaurant_name: result.membership.restaurant_name }]);
+      }
+    } catch {
+      setMe(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadWorkspace = useCallback(async (activeRole: string, date: string) => {
+    setError("");
+    if (activeRole === "owner" || activeRole === "manager") {
+      const [a, r, i, p, w] = await Promise.allSettled([
+        api(`manager/attendance?work_date=${date}`),
+        api(`manager/daily-roster?work_date=${date}`),
+        api("manager/employee-invitations"),
+        api("manager/position-approvals"),
+        api("manager/work-areas")
+      ]);
+      if (a.status === "fulfilled") setAttendance(a.value);
+      if (r.status === "fulfilled") setRoster(r.value);
+      if (i.status === "fulfilled") setInvitations(i.value.invitations || []);
+      if (p.status === "fulfilled") setApprovals(p.value.pending_profiles || []);
+      if (w.status === "fulfilled") setAreas(w.value.work_areas || []);
+      const failed = [a, r, i, p, w].find(x => x.status === "rejected");
+      if (failed?.status === "rejected") setError(failed.reason instanceof Error ? failed.reason.message : "Ma’lumotlarni yuklashda xatolik.");
+    } else if (activeRole === "employee") {
+      const [a, d, w] = await Promise.allSettled([
+        api("attendance/my"), api("me/daily-status"), api("me/daily-assignment")
+      ]);
+      if (a.status === "fulfilled") setMyAttendance(a.value.attendance || []);
+      if (d.status === "fulfilled") setMyDay(d.value);
+      if (w.status === "fulfilled") setMyAssignment(w.value);
+      const failed = [a, d, w].find(x => x.status === "rejected");
+      if (failed?.status === "rejected") setError(failed.reason instanceof Error ? failed.reason.message : "Ma’lumotlarni yuklashda xatolik.");
+    }
+  }, []);
+
+  useEffect(() => { void loadIdentity(); }, [loadIdentity]);
+  useEffect(() => {
+    if (me?.membership?.role) void loadWorkspace(me.membership.role, workDate);
+  }, [me?.membership?.role, workDate, loadWorkspace]);
+
+  const navItems = useMemo(() => {
+    if (isManager) return [
+      { id: "overview" as Section, label: "Umumiy ko‘rinish", icon: "◫" },
+      { id: "attendance" as Section, label: "Davomat", icon: "◷" },
+      { id: "roster" as Section, label: "Kunlik smena", icon: "▦" },
+      { id: "employees" as Section, label: "Xodimlar", icon: "♙" },
+      { id: "approvals" as Section, label: "Tasdiqlashlar", icon: "✓" },
+      { id: "areas" as Section, label: "Ish joylari", icon: "⌘" }
+    ];
+    if (isGuard) return [{ id: "qr" as Section, label: "QR boshqaruvi", icon: "▧" }];
+    return [{ id: "my" as Section, label: "Mening kabinetim", icon: "◉" }];
+  }, [isManager, isGuard]);
+
+  async function finishLogin(data: AnyRecord) {
+    const available = (data.memberships || []) as Membership[];
+    setMemberships(available);
+    if (available.length === 1) {
+      await api("auth/select-restaurant", { method: "POST", body: JSON.stringify({ restaurant_id: available[0].restaurant_id }) });
+      await loadIdentity();
+      setNotice("Tizimga muvaffaqiyatli kirdingiz.");
+    } else if (available.length > 1) {
+      setPendingRestaurant(available[0].restaurant_id);
+      setNotice("Ishlamoqchi bo‘lgan restoraningizni tanlang.");
+    } else {
+      await loadIdentity();
+      setError("Hisobingizda faol restoran a’zoligi topilmadi.");
+    }
+  }
+
+  async function handleLogin(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("auth/login", { method: "POST", body: JSON.stringify({ identifier: loginIdentifier.trim(), password: loginPassword }) });
+      await finishLogin(result);
+    } catch (e) { setError(e instanceof Error ? e.message : "Kirish amalga oshmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function chooseRestaurant() {
+    setBusy(true); setError("");
+    try {
+      await api("auth/select-restaurant", { method: "POST", body: JSON.stringify({ restaurant_id: pendingRestaurant }) });
+      await loadIdentity(); setNotice("Restoran tanlandi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Restoran tanlanmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function logout() {
+    setBusy(true);
+    try { await api("auth/logout", { method: "POST", body: "{}" }); } catch {}
+    setMe(null); setMemberships([]); setSection("overview"); setBusy(false);
+  }
+
+  async function refresh() {
+    if (!role) return;
+    setBusy(true);
+    try { await loadWorkspace(role, workDate); setNotice("Ma’lumotlar yangilandi."); }
+    finally { setBusy(false); }
+  }
+
+  async function createEmployee(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice(""); setNewInvitation(null);
+    try {
+      const result = await api("manager/employees", { method: "POST", body: JSON.stringify(employeeForm) });
+      setNewInvitation(result); setEmployeeForm({ employee_code: "", full_name: "", phone: "" });
+      await loadWorkspace(role, workDate); setNotice("Xodim taklifnomasi yaratildi. Tokenni xavfsiz saqlang.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Xodim yaratilmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function decideApproval(profileId: string, decision: "approve" | "reject") {
+    const reason = decision === "reject" ? rejectReason.trim() : "";
+    if (decision === "reject" && reason.length < 3) { setError("Rad etish sababi kamida 3 ta belgidan iborat bo‘lsin."); return; }
+    setBusy(true); setError("");
+    try {
+      await api("manager/position-approvals", { method: "PATCH", body: JSON.stringify({ profile_id: profileId, decision, ...(reason ? { reason } : {}) }) });
+      setRejectReason(""); await loadWorkspace(role, workDate); setNotice("Qaror saqlandi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Qaror saqlanmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function createWorkArea(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      await api("manager/work-areas", { method: "POST", body: JSON.stringify(newArea) });
+      setNewArea({ code: "", name: "" }); await loadWorkspace(role, workDate); setNotice("Ish joyi qo‘shildi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Ish joyi qo‘shilmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function setDayStatus(employeeId: string, status: "active" | "off") {
+    setBusy(true); setError("");
+    try {
+      await api("manager/daily-status", { method: "PUT", body: JSON.stringify({ work_date: workDate, employee_id: employeeId, status }) });
+      await loadWorkspace(role, workDate); setNotice(status === "off" ? "Xodim dam olishga belgilandi." : "Xodim faoliyatga qaytarildi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Kunlik holat o‘zgartirilmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function issueQr(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setQrCredential(null);
+    try {
+      const result = await api("guard/employee-qr", { method: "POST", body: JSON.stringify({ employee_id: guardEmployeeId.trim() }) });
+      setQrCredential(result); setRevokeId(result.credential_id); setNotice("QR token yaratildi. U faqat bir marta ko‘rsatiladi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "QR yaratilmadi."); }
+    finally { setBusy(false); }
+  }
+
+  async function revokeQr(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      await api("guard/employee-qr/revoke", { method: "PATCH", body: JSON.stringify({ credential_id: revokeId.trim() }) });
+      setQrCredential(null); setNotice("QR-kod bekor qilindi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "QR bekor qilinmadi."); }
+    finally { setBusy(false); }
+  }
+
+  if (loading) return <div className="screen-center"><div className="loader" /><span>ASMOX yuklanmoqda…</span></div>;
+
+  if (!me) return (
+    <main className="auth-shell">
+      <section className="auth-art">
+        <div className="brand"><span className="brand-mark">A</span><span>ASMOX</span></div>
+        <div className="auth-copy">
+          <span className="eyebrow">RESTAURANT OPERATING SYSTEM</span>
+          <h1>Restoraningiz.<br /><em>Bitta boshqaruvda.</em></h1>
+          <p>Xodimlar, davomat va kundalik operatsiyalarni yagona tizimda nazorat qiling.</p>
+          <div className="auth-points"><span>01 <b>Davomat nazorati</b></span><span>02 <b>Jamoa boshqaruvi</b></span><span>03 <b>Shaffof hisobotlar</b></span></div>
+        </div>
+        <div className="auth-foot">ONE PLATFORM. EVERY RESTAURANT.</div>
+      </section>
+      <section className="auth-form-wrap">
+        <form className="auth-card" onSubmit={handleLogin}>
+          <div className="mobile-brand brand"><span className="brand-mark">A</span><span>ASMOX</span></div>
+          <span className="eyebrow">XUSH KELIBSIZ</span>
+          <h2>Tizimga kirish</h2>
+          <p className="muted">Hisobingiz ma’lumotlarini kiriting.</p>
+          <label>Telefon yoki email<input autoComplete="username" value={loginIdentifier} onChange={e => setLoginIdentifier(e.target.value)} placeholder="+998 90 123 45 67" required /></label>
+          <label>Parol<input autoComplete="current-password" type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} placeholder="Parolingiz" required /></label>
+          {error && <div className="alert error">{error}</div>}
+          {notice && <div className="alert success">{notice}</div>}
+          <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : "Kirish"} <span>→</span></button>
+          <div className="secure-note"><span>◈</span> Himoyalangan sessiya · ASMOX</div>
+        </form>
+        {memberships.length > 1 && <div className="modal-backdrop"><div className="modal-card"><span className="eyebrow">RESTORAN TANLASH</span><h3>Ish joyini tanlang</h3><select value={pendingRestaurant} onChange={e => setPendingRestaurant(e.target.value)}>{memberships.map(m => <option key={m.restaurant_id} value={m.restaurant_id}>{m.restaurant_name} · {roleLabel(m.role)}</option>)}</select><button className="primary full" onClick={chooseRestaurant} disabled={busy}>Davom etish</button></div></div>}
+      </section>
+    </main>
+  );
+
+  const title = navItems.find(x => x.id === section)?.label || "Umumiy ko‘rinish";
+  const summary = attendance.summary || {};
+  const sessions: AnyRecord[] = attendance.sessions || [];
+  const rosterEmployees: AnyRecord[] = roster.employees || [];
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark">A</span><span>ASMOX</span></div>
+        <div className="workspace-label">ISH JOYI</div>
+        <div className="restaurant-chip"><span className="restaurant-avatar">{(me.membership?.restaurant_name || "R").slice(0,1).toUpperCase()}</span><span><b>{me.membership?.restaurant_name || "Restoran"}</b><small>{roleLabel(role)}</small></span><span className="chevron">⌄</span></div>
+        <div className="nav-caption">BOSHQARUV</div>
+        <nav className="side-nav">
+          {navItems.map(item => <button key={item.id} className={section === item.id ? "nav-item active" : "nav-item"} onClick={() => { setSection(item.id); setError(""); }}><span className="nav-icon">{item.icon}</span>{item.label}{item.id === "approvals" && approvals.length > 0 && <i className="nav-count">{approvals.length}</i>}</button>)}
+        </nav>
+        <div className="sidebar-bottom"><div className="support-card"><span className="support-icon">✳</span><b>ASMOX yordam</b><small>Operatsiyalar nazorati</small></div><div className="user-row"><div className="user-avatar">{displayName.slice(0,1).toUpperCase()}</div><div className="user-meta"><b>{displayName}</b><small>{roleLabel(role)}</small></div><button className="icon-button" title="Chiqish" onClick={logout}>↗</button></div></div>
+      </aside>
+
+      <section className="main-area">
+        <header className="topbar"><div className="breadcrumb"><span>ASMOX</span><b>/</b>{title}</div><div className="top-actions"><span className="live-indicator"><i /> Tizim faol</span><button className="icon-button" onClick={refresh} title="Yangilash" disabled={busy}>↻</button><div className="top-avatar">{displayName.slice(0,1).toUpperCase()}</div></div></header>
+        <div className="page-content">
+          <div className="page-heading"><div><span className="eyebrow">{isManager ? "BOSHQARUV MARKAZI" : isGuard ? "XAVFSIZLIK VA DAVOMAT" : "SHAXSIY KABINET"}</span><h1>{section === "overview" ? "Xayrli kun, " + displayName.split(" ")[0] : title}</h1><p>{isManager ? "Restoran faoliyati va jamoangiz natijalarini bir joydan kuzating." : isGuard ? "Xodimlarning shaxsiy QR-kodlarini xavfsiz boshqaring." : "O‘zingizga tegishli ish ma’lumotlari."}</p></div><div className="heading-actions">{isManager && <label className="date-control"><span>ISH KUNI</span><input type="date" value={workDate} onChange={e => setWorkDate(e.target.value)} /></label>}<button className="secondary" onClick={refresh} disabled={busy}>↻ <span>Yangilash</span></button></div></div>
+          {error && <div className="alert error page-alert">{error}</div>}
+          {notice && <div className="alert success page-alert">{notice}<button onClick={() => setNotice("")}>×</button></div>}
+
+          {isManager && section === "overview" && <>
+            <div className="metric-grid">
+              <Metric label="Bugun kelganlar" value={summary.present ?? "—"} detail="Davomat qayd etilgan" icon="◷" />
+              <Metric label="Hozir ishda" value={summary.working_now ?? "—"} detail="Faol ish sessiyasi" icon="⌁" tone="teal" />
+              <Metric label="Tasdiq kutilmoqda" value={summary.awaiting_approval ?? "—"} detail="Manager qarorini kutmoqda" icon="◌" tone="amber" />
+              <Metric label="Tasdiqlangan" value={summary.approved ?? "—"} detail="Yakunlangan davomat" icon="✓" tone="blue" />
+            </div>
+            <div className="content-grid">
+              <section className="panel attendance-panel"><div className="panel-head"><div><span className="eyebrow">BUGUNGI NAZORAT</span><h3>So‘nggi davomatlar</h3></div><button className="text-button" onClick={() => setSection("attendance")}>Barchasi <span>→</span></button></div><AttendanceTable rows={sessions.slice(0,6)} onApprove={id => api("manager/attendance/decision",{method:"PATCH",body:JSON.stringify({session_id:id,decision:"approve"})}).then(()=>loadWorkspace(role,workDate)).catch(e=>setError(e.message))} /></section>
+              <section className="panel side-summary"><div className="panel-head"><div><span className="eyebrow">JAMOA</span><h3>Kunlik holat</h3></div><span className="soft-pill">{rosterEmployees.length} xodim</span></div><div className="summary-line"><span>Faoliyatda</span><b>{rosterEmployees.filter(x=>x.day_status!=="off").length}</b></div><div className="summary-line"><span>Dam olishda</span><b>{rosterEmployees.filter(x=>x.day_status==="off").length}</b></div><div className="summary-line"><span>Biriktirilgan ish joyi</span><b>{rosterEmployees.filter(x=>x.assignment).length}</b></div><div className="summary-footer"><span className="status-dot" /> {statusLabel(roster.roster?.status || "not_created")}</div></section>
+            </div>
+            <section className="panel"><div className="panel-head"><div><span className="eyebrow">TEZKOR AMALLAR</span><h3>Boshqaruv</h3></div></div><div className="quick-grid"><QuickAction icon="♙" title="Xodim qo‘shish" desc="Yangi xodim va taklifnoma" onClick={()=>setSection("employees")} /><QuickAction icon="▦" title="Kunlik smena" desc="Ish joylarini taqsimlash" onClick={()=>setSection("roster")} /><QuickAction icon="✓" title="Tasdiqlashlar" desc={`${approvals.length} ta kutilayotgan so‘rov`} onClick={()=>setSection("approvals")} /></div></section>
+          </>}
+
+          {isManager && section === "attendance" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">DAVOMAT HISOBOTI</span><h3>{workDate} · {sessions.length} ta sessiya</h3></div><div className="status-legend"><span><i className="dot green" /> Tasdiqlangan</span><span><i className="dot amber" /> Kutilmoqda</span></div></div><AttendanceTable rows={sessions} onApprove={id=>api("manager/attendance/decision",{method:"PATCH",body:JSON.stringify({session_id:id,decision:"approve"})}).then(()=>loadWorkspace(role,workDate)).catch(e=>setError(e.message))} /></section>}
+
+          {isManager && section === "roster" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">KUNLIK TASHKILOT</span><h3>Xodimlar va ish joylari</h3></div><span className="soft-pill">{statusLabel(roster.roster?.status || "not_created")}</span></div><div className="roster-list">{rosterEmployees.map((person:AnyRecord)=><div className="roster-row" key={person.employee_id}><div className="person-avatar">{person.full_name?.slice(0,1)}</div><div className="person-info"><b>{person.full_name}</b><small>{person.employee_code} · {(person.job_profiles||[]).map((p:AnyRecord)=>p.position_name).join(", ") || "Lavozim belgilanmagan"}</small></div><span className={person.day_status==="off"?"state-tag off":"state-tag active"}>{statusLabel(person.day_status)}</span><span className="assignment-name">{person.assignment?.work_area_name || "Ish joyi biriktirilmagan"}</span><button className="small-button" disabled={busy} onClick={()=>setDayStatus(person.employee_id,person.day_status==="off"?"active":"off")}>{person.day_status==="off"?"Faol qilish":"Dam berish"}</button></div>)}{rosterEmployees.length===0&&<Empty text="Tanlangan kunda xodimlar ro‘yxati bo‘sh."/>}</div><div className="panel-note">Eslatma: ish joyi biriktirish va smenani e’lon qilish boshqaruv vakolatida. Dam kuni xodimning ish sessiyasini avtomatik yaratmaydi.</div></section>}
+
+          {isManager && section === "employees" && <div className="content-grid employee-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">JAMOANI KENGAYTIRISH</span><h3>Yangi xodim</h3></div></div><form className="stack-form" onSubmit={createEmployee}><label>Xodim kodi<input value={employeeForm.employee_code} onChange={e=>setEmployeeForm({...employeeForm,employee_code:e.target.value})} placeholder="EMP-001" required /></label><label>To‘liq ism<input value={employeeForm.full_name} onChange={e=>setEmployeeForm({...employeeForm,full_name:e.target.value})} placeholder="Ism Familiya" required /></label><label>Telefon<input value={employeeForm.phone} onChange={e=>setEmployeeForm({...employeeForm,phone:e.target.value})} placeholder="+998901234567" required /></label><button className="primary" disabled={busy}>Taklifnoma yaratish <span>→</span></button></form>{newInvitation&&<div className="invitation-result"><b>Taklifnoma tayyor</b><span>{newInvitation.employee?.full_name} · {newInvitation.employee?.employee_code}</span><small>Bir martalik maxfiy token. Xodimga xavfsiz kanal orqali yuboring.</small><code>{newInvitation.invitation?.token}</code></div>}</section><section className="panel"><div className="panel-head"><div><span className="eyebrow">TAKLIFNOMALAR</span><h3>Xodimlar holati</h3></div><span className="soft-pill">{invitations.length} ta</span></div><div className="simple-list">{invitations.map((inv:AnyRecord)=><div className="simple-row" key={inv.invitation_id}><div className="person-avatar">{inv.full_name?.slice(0,1)}</div><div className="person-info"><b>{inv.full_name}</b><small>{inv.employee_code} · {inv.phone}</small></div><span className={`state-tag ${inv.status==="accepted"?"active":"off"}`}>{statusLabel(inv.status)}</span></div>)}{invitations.length===0&&<Empty text="Hozircha taklifnomalar yo‘q."/>}</div></section></div>}
+
+          {isManager && section === "approvals" && <section className="panel"><div className="panel-head"><div><span className="eyebrow">LAVOZIM SO‘ROVLARI</span><h3>Tasdiqlash navbati</h3></div><span className="soft-pill">{approvals.length} ta kutilmoqda</span></div><div className="approval-list">{approvals.map((item:AnyRecord)=><div className="approval-row" key={item.profile_id}><div className="person-avatar">{item.full_name?.slice(0,1)}</div><div className="person-info"><b>{item.full_name}</b><small>{item.employee_code} · {item.phone}</small><span className="approval-role">{item.position_name}</span></div><div className="approval-actions"><button className="approve-button" disabled={busy} onClick={()=>decideApproval(item.profile_id,"approve")}>✓ Tasdiqlash</button><button className="reject-button" disabled={busy} onClick={()=>decideApproval(item.profile_id,"reject")}>Rad etish</button></div></div>)}{approvals.length>0&&<label className="reason-field">Rad etish sababi (kamida 3 belgi)<input value={rejectReason} onChange={e=>setRejectReason(e.target.value)} placeholder="Sababni kiriting…" /></label>}{approvals.length===0&&<Empty text="Tasdiqlash kutilayotgan so‘rovlar yo‘q."/>}</div></section>}
+
+          {isManager && section === "areas" && <div className="content-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">RESTORAN TUZILMASI</span><h3>Ish joylari</h3></div></div><div className="area-grid">{areas.map((area:AnyRecord)=><div className="area-card" key={area.id}><span>⌘</span><b>{area.name}</b><small>{area.code}</small></div>)}{areas.length===0&&<Empty text="Ish joylari hali kiritilmagan."/>}</div></section><section className="panel"><div className="panel-head"><div><span className="eyebrow">YANGI JOY</span><h3>Ish joyi qo‘shish</h3></div></div><form className="stack-form" onSubmit={createWorkArea}><label>Texnik kodi<input value={newArea.code} onChange={e=>setNewArea({...newArea,code:e.target.value.toLowerCase().replace(/\s/g,"-")})} placeholder="third-hall" required /></label><label>Ko‘rinadigan nom<input value={newArea.name} onChange={e=>setNewArea({...newArea,name:e.target.value})} placeholder="3-zal" required /></label><button className="primary" disabled={busy}>Ish joyini saqlash <span>→</span></button></form></section></div>}
+
+          {isGuard && section === "qr" && <div className="content-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">QOROVUL VAKOLATI</span><h3>Xodim QR-kodini yaratish</h3></div><span className="role-lock">GUARD ONLY</span></div><p className="muted">Xodimning tizimdagi ID raqamini kiriting. Yangi QR berilganda avvalgi faol QR avtomatik bekor qilinadi.</p><form className="stack-form" onSubmit={issueQr}><label>Xodim ID<input value={guardEmployeeId} onChange={e=>setGuardEmployeeId(e.target.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required /></label><button className="primary" disabled={busy}>QR yaratish <span>→</span></button></form>{qrCredential&&<div className="qr-result"><b>Yangi QR token</b><small>Token faqat hozir ko‘rsatiladi. Xavfsiz saqlang.</small><code>{qrCredential.qr_token}</code><span>Credential ID: {qrCredential.credential_id}</span></div>}</section><section className="panel"><div className="panel-head"><div><span className="eyebrow">XAVFSIZLIK</span><h3>QR-kodni bekor qilish</h3></div></div><form className="stack-form" onSubmit={revokeQr}><label>Credential ID<input value={revokeId} onChange={e=>setRevokeId(e.target.value)} placeholder="QR credential UUID" required /></label><button className="danger-button" disabled={busy}>QR-kodni bekor qilish</button></form><div className="panel-note">Manager va boshliq QR yaratish, yangilash, bekor qilish yoki skanerlash vakolatiga ega emas.</div></section></div>}
+
+          {isEmployee && section === "my" && <><div className="metric-grid three"><Metric label="Bugungi holat" value={statusLabel(myDay.status || "—")} detail="Manager belgilagan kunlik status" icon="◷" /><Metric label="Ish joyi" value={myAssignment.work_area_name || "—"} detail="Faqat Runner / Ofitsiant uchun" icon="⌂" tone="teal" /><Metric label="Davomat yozuvlari" value={myAttendance.length} detail="Shaxsiy tarix" icon="▤" tone="blue" /></div><section className="panel"><div className="panel-head"><div><span className="eyebrow">SHAXSIY DAVOMAT</span><h3>Oxirgi ish sessiyalari</h3></div></div><AttendanceTable rows={myAttendance.map((x:AnyRecord)=>({...x,employee:{full_name:displayName}}))} /><div className="panel-note">Davomatni xodim o‘zi o‘zgartira olmaydi. Xato bo‘lsa, tuzatish so‘rovi yuboriladi.</div></section></>}
+          <footer className="page-footer"><span>ASMOX · Restaurant Operations</span><span>Secure workspace · v0.1</span></footer>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function Metric({label,value,detail,icon,tone=""}:{label:string;value:React.ReactNode;detail:string;icon:string;tone?:string}) {
+  return <div className="metric-card"><div className="metric-top"><span>{label}</span><i className={`metric-icon ${tone}`}>{icon}</i></div><strong>{value}</strong><small>{detail}</small></div>;
+}
+function Empty({text}:{text:string}) { return <div className="empty-state"><span>◇</span><p>{text}</p></div>; }
+function QuickAction({icon,title,desc,onClick}:{icon:string;title:string;desc:string;onClick:()=>void}) {
+  return <button className="quick-action" onClick={onClick}><span className="quick-icon">{icon}</span><span><b>{title}</b><small>{desc}</small></span><i>→</i></button>;
+}
+function AttendanceTable({rows,onApprove}:{rows:AnyRecord[];onApprove?:(id:string)=>void}) {
+  if (!rows?.length) return <Empty text="Tanlangan sana uchun davomat ma’lumoti yo‘q." />;
+  return <div className="table-wrap"><table><thead><tr><th>XODIM</th><th>KELDI</th><th>KETDI</th><th>ISH VAQTI</th><th>HOLAT</th><th>AMAL</th></tr></thead><tbody>{rows.map((row:AnyRecord)=>{const state=row.status||"—";return <tr key={row.session_id}><td><div className="table-person"><span>{row.employee?.full_name?.slice(0,1)||"X"}</span><div><b>{row.employee?.full_name||"Xodim"}</b><small>{row.employee?.employee_code||row.session_id?.slice(0,8)||""}</small></div></div></td><td>{formatTime(row.clock_in_at)}</td><td>{formatTime(row.clock_out_at)}</td><td>{duration(row.elapsed_seconds||0)}</td><td><span className={`state-tag ${state==="approved"?"active":state==="pending_approval"?"pending":"off"}`}>{statusLabel(state)}</span></td><td>{state==="pending_approval"&&onApprove?<button className="approve-button" onClick={()=>onApprove(row.session_id)}>Tasdiqlash</button>:<span className="muted">—</span>}</td></tr>})}</tbody></table></div>;
+}
