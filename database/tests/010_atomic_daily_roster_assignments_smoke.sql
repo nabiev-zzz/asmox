@@ -71,8 +71,9 @@ BEGIN
         RAISE EXCEPTION 'OFF employee unexpectedly received an assignment';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
-    IF (SELECT count(*) FROM daily_position_assignments WHERE roster_id = v_roster) <> 2 THEN
-        RAISE EXCEPTION 'OFF rejection should roll back the entire replacement';
+    IF (SELECT count(*) FROM daily_position_assignments WHERE roster_id = v_roster) <> 1
+       OR NOT EXISTS (SELECT 1 FROM daily_position_assignments WHERE roster_id = v_roster AND employee_id = v_employee2) THEN
+        RAISE EXCEPTION 'OFF status must remove only the OFF employee assignment';
     END IF;
 
     -- Employees cannot invoke the function as the actor.
