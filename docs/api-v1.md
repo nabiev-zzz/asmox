@@ -29,11 +29,7 @@ Session tokens are opaque random values, not JWTs. Check expiry, revocation, use
 
 ### Employee job roles and profiles
 
-At registration an employee selects their actual job role. Confirmed initial roles are:
-- `runner` — Ranner
-- `waiter` — Ofitsiant
-
-A selected profile remains pending until an active owner/manager approves it. One employee identity may have multiple approved job-role profiles. Attendance and payroll remain attached to the shared employee identity. Do not treat a station/work area as an employee job role. Additional actual job titles will be added when confirmed by the restaurant operator.
+At registration an employee records their job role. The confirmed role codes currently available in the schema include `runner` (Ranner) and `waiter` (Ofitsiant). Work areas such as Mangal, Bar, Salat and Razdacha are not job titles. Other employee roles are not part of the manager's daily work-area assignment flow. A selected job profile remains pending until an active owner/manager approves it. Attendance and payroll remain attached to the shared employee identity.
 
 ### Work areas and manager-controlled daily assignment
 
@@ -45,14 +41,20 @@ A work area is a station/location where work is performed, not a job title. Exam
 - 1-zal, 2-zal, 3-zal
 - other restaurant-defined halls or stations.
 
-The restaurant's owner/manager maintains its work-area catalog. Every restaurant-local work date has one daily roster. The manager independently chooses, for each employee:
-- the employee's approved job-role profile (such as waiter or runner);
+The restaurant's owner/manager maintains its work-area catalog. Every restaurant-local work date has one daily roster. The manager independently chooses a daily work area only for employees whose approved job role is `waiter` or `runner`:
+- the employee's approved waiter/runner job-role profile;
 - the work area/station where that employee will work that day;
 - an optional operational note.
 
+The manager does not allocate daily work areas to employees in other job roles.
+
 **Many employees can be assigned to the same work area on the same day.** For example, 3–4 employees can all be assigned to Mangal, Bar or Salat. There is no numbered slot or one-person limit for a work area. The database enforces one daily assignment per employee in a roster, but does not limit how many employees share a station.
 
-The manager can prepare a roster as a draft, publish it for staff to see, change allocations while the roster remains open, and close it when the day is finalized. Only an active owner/manager can create, publish, edit or close rosters and assignments. Employees cannot choose or change their own daily work area. Every create/update/delete is recorded in append-only history with manager identity and old/new values.
+The manager can prepare a roster as a draft, publish it for staff to see, change allocations while the roster remains open, and close it when the day is finalized. Only an active owner/manager can create, publish, edit or close rosters and assignments. Employees cannot choose or change their own daily work area. Any number of waiters or runners may share one work area. Every create/update/delete is recorded in append-only history with manager identity and old/new values.
+
+### Daily rest days and availability
+
+For every employee and restaurant-local date, the manager can set a day status of `off` (DAM/OFF) or `active` (FAOLIYATDA/ACTIVE). This is separate from the employee's employment status: an OFF day does not pause or terminate employment and does not count as worked time. When the employee returns, the manager changes that date's status to `active`. Each change is preserved in append-only history; status records cannot be deleted. An employee marked OFF cannot receive a runner/waiter work-area assignment for that date.
 
 - `GET /api/v1/manager/daily-rosters/{work_date}` — owner/manager reads the day's roster and allocations.
 - `PUT /api/v1/manager/daily-rosters/{work_date}` — owner/manager creates or updates the roster and complete assignment list transactionally. Server validates each employee, active job profile, work area and tenant membership.
@@ -60,7 +62,7 @@ The manager can prepare a roster as a draft, publish it for staff to see, change
 - `POST /api/v1/manager/daily-rosters/{work_date}/close` — closes the finalized roster.
 - `GET /api/v1/me/daily-assignment` — employee sees only their own assignment for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql`, `006_daily_manager_assignments.sql`, and `007_work_area_multi_staff.sql`. HTTP handlers and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `009_daily_employee_status_immutable.sql`. HTTP handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
@@ -81,6 +83,7 @@ Database foundation: migrations `005_employee_position_profiles.sql`, `006_daily
 | View restaurant attendance | Yes | Yes | Operational | No |
 | Operate QR scanner | System workflow | System workflow | Yes | No |
 | Manage work areas and daily rosters | Yes | Yes | No | No |
+| Set employee day status (ACTIVE/OFF) | Yes | Yes | No | No |
 | View own daily assignment | Yes | Yes | Yes | Yes |
 | Change hourly pay rate | Yes | No by default | No | No |
 | Report attendance exception | Yes | Yes | Yes | Yes |
@@ -92,6 +95,6 @@ Role permissions must be enforced server-side for every request.
 
 - QR tokens are random high-entropy secrets; store only SHA-256 digest. PINs/passwords use Argon2id.
 - Attendance timestamps are generated by server/database clock.
-- Attendance events, audit history and daily assignment history are append-only.
+- Attendance events, audit history, daily assignment history and daily employee status history are append-only.
 - All reads/writes are restaurant-scoped. Composite foreign keys do not replace API authorization.
 - Payroll must not include unapproved or incomplete sessions. Break pay, overtime, rounding and final payroll approval remain undecided.
