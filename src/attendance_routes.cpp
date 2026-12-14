@@ -369,6 +369,59 @@ void confirm_attendance_scan(const drogon::HttpRequestPtr &request,
         security::sha256_hex(bearer), session_hash, challenge_hash);
 }
 
+
+void get_my_attendance(const drogon::HttpRequestPtr &request,
+                       Callback &&callback) {
+    std::string bearer;
+    if (!read_bearer(request, bearer)) {
+        error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+              "A valid Bearer session token is required.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT COALESCE(jsonb_agg(jsonb_build_object("
+        "'session_id', a.id::text, 'clock_in_at', a.clock_in_at, "
+        "'clock_out_at', a.clock_out_at, 'status', a.status, "
+        "'clock_in_method', a.clock_in_method, "
+        "'clock_out_method', a.clock_out_method) "
+        "ORDER BY a.clock_in_at DESC), '[]'::jsonb)::text AS attendance "
+        "FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        " AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "JOIN employees e ON e.restaurant_id = rm.restaurant_id "
+        " AND e.membership_id = rm.id "
+        "LEFT JOIN attendance_sessions a ON a.restaurant_id = e.restaurant_id "
+        " AND a.employee_id = e.id "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        "AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'employee' AND e.employment_status = 'active' "
+        "GROUP BY e.id",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                error(*cb, drogon::k403Forbidden, "EMPLOYEE_ACCESS_REQUIRED",
+                      "An active employee membership is required to view attendance.");
+                return;
+            }
+            Json::Value result;
+            Json::Reader reader;
+            reader.parse(rows[0]["attendance"].as<std::string>(),
+                         result["attendance"]);
+            (*cb)(response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            error(*cb, drogon::k500InternalServerError,
+                  "ATTENDANCE_HISTORY_UNAVAILABLE",
+                  "Attendance history could not be loaded.");
+        },
+        token_hash);
+}
+
+
 }  // namespace
 
 void register_attendance_routes() {
@@ -382,6 +435,11 @@ void register_attendance_routes() {
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             set_my_attendance_pin(request, std::move(callback));
         }, {drogon::Post});
+    drogon::app().registerHandler(
+        "/api/v1/attendance/my",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            get_my_attendance(request, std::move(callback));
+        }, {drogon::Get});
     drogon::app().registerHandler(
         "/api/v1/attendance/scan/resolve",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
