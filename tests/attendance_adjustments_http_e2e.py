@@ -6,6 +6,7 @@ ASMOX migrations applied and be disposable.
 """
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 import os
 import subprocess
 import sys
@@ -14,6 +15,8 @@ import urllib.error
 import urllib.request
 
 BASE = "http://127.0.0.1:8080"
+APPROVED_CLOCK_IN = (datetime.now(timezone.utc) - timedelta(hours=5)).replace(microsecond=0)
+REJECTED_CLOCK_OUT = (datetime.now(timezone.utc) - timedelta(minutes=45)).replace(microsecond=0)
 MANAGER_TOKEN = "a" * 64
 EMPLOYEE_TOKEN = "b" * 64
 OTHER_MANAGER_TOKEN = "c" * 64
@@ -88,6 +91,17 @@ COMMIT;
     )
 
 
+def query_scalar(sql):
+    result = subprocess.run(
+        ["psql", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sql],
+        text=True,
+        check=True,
+        capture_output=True,
+        env=os.environ.copy(),
+    )
+    return result.stdout.strip()
+
+
 def request(method, path, token=None, payload=None):
     data = None if payload is None else json.dumps(payload).encode()
     headers = {"Content-Type": "application/json"}
@@ -139,7 +153,7 @@ def main():
         status, body = request(
             "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
             {"session_id": APPROVE_SESSION,
-             "proposed_clock_in": "2026-12-14T08:00:00+05:00",
+             "proposed_clock_in": APPROVED_CLOCK_IN.isoformat(),
              "reason": "Forgot to scan at arrival"}
         )
         expect(status, 201, body, "Employee can submit own correction")
@@ -157,7 +171,7 @@ def main():
         status, body = request(
             "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
             {"session_id": FOREIGN_SESSION,
-             "proposed_clock_in": "2026-12-14T08:00:00+05:00",
+             "proposed_clock_in": APPROVED_CLOCK_IN.isoformat(),
              "reason": "Not my session"}
         )
         expect(status, 403, body, "Employee cannot request another employee's session")
@@ -186,13 +200,24 @@ def main():
         )
         expect(status, 200, body, "Manager can approve correction")
         check(body["status"] == "approved", "Approval decision is persisted")
-        check(body["applied_clock_in"].startswith("2026-12-14 03:00:00"),
+        check(body["applied_clock_in"].startswith(APPROVED_CLOCK_IN.strftime("%Y-%m-%d %H:%M:%S")),
               "Approved clock-in is applied to attendance session")
+        check(query_scalar(
+            f"SELECT count(*) FROM attendance_adjustment_history "
+            f"WHERE adjustment_id='{approved_id}' AND action IN ('requested','approved')"
+        ) == "2", "HTTP approval appends request and approval audit events")
+        check(query_scalar(
+            f"SELECT count(*) FROM attendance_events WHERE session_id='{APPROVE_SESSION}'"
+        ) == "0", "Correction approval does not fabricate or rewrite QR events")
 
+        original_rejected_state = query_scalar(
+            f"SELECT clock_in_at::text || '|' || clock_out_at::text "
+            f"FROM attendance_sessions WHERE id='{REJECT_SESSION}'"
+        )
         status, body = request(
             "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
             {"session_id": REJECT_SESSION,
-             "proposed_clock_out": "2026-12-14T16:00:00+05:00",
+             "proposed_clock_out": REJECTED_CLOCK_OUT.isoformat(),
              "reason": "Clock-out scan time was incorrect"}
         )
         expect(status, 201, body, "Employee can submit a second session correction")
@@ -205,6 +230,23 @@ def main():
         )
         expect(status, 200, body, "Manager can reject correction")
         check(body["status"] == "rejected", "Rejection decision is persisted")
+        rejected_state = query_scalar(
+            f"SELECT clock_in_at::text || '|' || clock_out_at::text "
+            f"FROM attendance_sessions WHERE id='{REJECT_SESSION}'"
+        )
+        check(rejected_state == original_rejected_state,
+              "Rejected correction leaves attendance timestamps unchanged")
+        check(query_scalar(
+            f"SELECT count(*) FROM attendance_adjustment_history "
+            f"WHERE adjustment_id='{rejected_id}' AND action IN ('requested','rejected')"
+        ) == "2", "HTTP rejection appends request and rejection audit events")
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance-adjustments/decision", MANAGER_TOKEN,
+            {"adjustment_id": rejected_id, "decision": "approve",
+             "note": "Attempt to decide the same request twice"}
+        )
+        expect(status, 409, body, "A decided correction cannot be decided again")
 
         status, body = request("GET", "/api/v1/manager/attendance-adjustments", MANAGER_TOKEN)
         expect(status, 200, body, "Manager queue remains available after decisions")
