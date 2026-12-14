@@ -1,6 +1,6 @@
 # ASMOX API v1 — Attendance, Authentication and Daily Operations
 
-Status: authentication HTTP endpoints and manager daily roster read, save, day-status, publish and close handlers are implemented. Employee registration and protected attendance handlers are not implemented yet.
+Status: authentication endpoints, manager employee invitation/account activation, employee job-profile submission and manager approval, work-area catalog and daily roster handlers are implemented. Protected attendance handlers and manager/employee screens are not implemented yet.
 
 ## API rules
 
