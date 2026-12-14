@@ -1,0 +1,49 @@
+name: Database schema checks
+
+on:
+  push:
+    paths:
+      - "database/**"
+      - ".github/workflows/database.yml"
+  pull_request:
+    paths:
+      - "database/**"
+      - ".github/workflows/database.yml"
+
+jobs:
+  postgres-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: asmox_test
+          POSTGRES_USER: asmox
+          POSTGRES_PASSWORD: asmox_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U asmox -d asmox_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Apply initial schema
+        env:
+          PGPASSWORD: asmox_test_password
+        run: |
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1             -f database/migrations/001_initial_schema.sql
+
+      - name: Run schema smoke tests
+        env:
+          PGPASSWORD: asmox_test_password
+        run: |
+          psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1             -f database/tests/001_schema_smoke.sql
