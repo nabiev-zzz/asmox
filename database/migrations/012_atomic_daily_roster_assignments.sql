@@ -68,14 +68,16 @@ BEGIN
     -- Re-attribute existing rows to the currently authenticated manager before
     -- replacement. This allows a new active manager to safely revise work
     -- originally assigned by a membership that has since been deactivated.
-    UPDATE daily_position_assignments
+    UPDATE daily_position_assignments AS existing_assignment
        SET assigned_by = p_actor_membership_id,
            updated_at = clock_timestamp()
-     WHERE restaurant_id = p_restaurant_id AND roster_id = v_roster_id
-       AND assigned_by <> p_actor_membership_id;
+     WHERE existing_assignment.restaurant_id = p_restaurant_id
+       AND existing_assignment.roster_id = v_roster_id
+       AND existing_assignment.assigned_by <> p_actor_membership_id;
 
-    DELETE FROM daily_position_assignments
-     WHERE restaurant_id = p_restaurant_id AND roster_id = v_roster_id;
+    DELETE FROM daily_position_assignments AS existing_assignment
+     WHERE existing_assignment.restaurant_id = p_restaurant_id
+       AND existing_assignment.roster_id = v_roster_id;
 
     FOR v_item IN SELECT value FROM jsonb_array_elements(p_assignments)
     LOOP
