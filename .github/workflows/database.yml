@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - "database/**"
-      - ".github/workflows/database.yml"
+      - ".github/workflows/database.yml"\n      - "src/**"\n      - "include/**"\n      - "CMakeLists.txt"\n      - "tests/attendance_adjustments_http_e2e.py"
   pull_request:
     paths:
       - "database/**"
