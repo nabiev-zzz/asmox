@@ -724,7 +724,8 @@ void list_manager_attendance_adjustments(const drogon::HttpRequestPtr &request,
         "LEFT JOIN employees e ON e.restaurant_id = s.restaurant_id AND e.id = s.employee_id "
         "LEFT JOIN restaurant_memberships req_rm ON req_rm.restaurant_id = a.restaurant_id "
         " AND req_rm.id = a.requested_by "
-        "LEFT JOIN users requester ON requester.id = req_rm.user_id",
+        "LEFT JOIN users requester ON requester.id = req_rm.user_id "
+        "GROUP BY x.restaurant_id",
         [cb](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 error(*cb, drogon::k403Forbidden, "MANAGER_ACCESS_REQUIRED",
