@@ -95,7 +95,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `019_attendance_credentials_and_pin_lockout.sql`. Manager employee creation and single-use invitation issuance, employee invitation acceptance/account activation, employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. SMS/OTP delivery, attendance history/review APIs and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `020_attendance_respects_off_days.sql`. Manager employee creation and single-use invitation issuance, employee invitation acceptance/account activation, employee self-service job-profile submission/read, manager position-approval queue/decision, work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented. SMS/OTP delivery, attendance history/review APIs and manager/employee screens are not implemented yet.
 
 ## Attendance
 
@@ -103,9 +103,10 @@ Employee credential and scanner endpoints (implemented):
 - `POST /api/v1/manager/employee-qr` — accepts `{ "employee_id": "uuid" }`; creates or rotates the employee's QR credential. The raw 256-bit QR token is returned once only; the database stores its SHA-256 digest. Only active owner/manager sessions can issue QR credentials.
 - `POST /api/v1/me/attendance-pin` — accepts `{ "pin": "123456" }`; employee sets or replaces their own six-digit PIN. PINs are Argon2id-hashed; raw PINs are never stored or returned.
 - `POST /api/v1/attendance/scan/resolve` — an active owner, manager or guard submits `{ "qr_token": "..." }`; returns employee identity, intended action (`clock_in` or `clock_out`) and a 90-second, single-use challenge bound to the scanner's current session.
-- `POST /api/v1/attendance/scan/confirm` — accepts `{ "challenge_token": "...", "pin": "123456" }`; server verifies the employee PIN using Argon2id and confirms the attendance transaction. Five failed PIN attempts lock the PIN for 15 minutes; the challenge also expires after 90 seconds and is single-use.
+- `POST /api/v1/attendance/scan/confirm` — accepts `{ "challenge_token": "...", "pin": "123456" }`; server verifies the employee PIN using Argon2id and confirms the attendance transaction. Five failed PIN attempts lock the PIN for 15 minutes; the challenge is also consumed after five incorrect attempts, expires after 90 seconds and is single-use.
 - The scanner must remain authenticated as an active owner, manager or guard for both resolve and confirm. A revoked or expired scanner session cannot confirm an existing challenge.
 - The database generates attendance timestamps. Clock-out sessions become `pending_approval`; a scan does not itself approve payroll time.
+- An employee marked `OFF` for the restaurant-local date cannot receive a scan challenge or clock in. The database enforces this on both challenge issuance and attendance-session creation; clock-out remains allowed for an already-open session.
 - QR credentials can be rotated; old QR credentials are revoked. A single active QR and PIN credential are allowed per employee.
 
 Not yet implemented:
