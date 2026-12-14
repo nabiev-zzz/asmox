@@ -94,6 +94,12 @@ export default function HomePage() {
   const isEmployee = role === "employee";
   const displayName = me?.user?.display_name || "ASMOX foydalanuvchisi";
 
+  useEffect(() => {
+    if (isGuard && section !== "qr") setSection("qr");
+    else if (isEmployee && section !== "my") setSection("my");
+    else if (isManager && (section === "qr" || section === "my")) setSection("overview");
+  }, [isGuard, isEmployee, isManager, section]);
+
   const loadIdentity = useCallback(async () => {
     try {
       const result = await api("me");
