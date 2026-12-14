@@ -29,5 +29,5 @@ target_include_directories(asmox-api PRIVATE include ${ARGON2_INCLUDE_DIR})
 target_link_libraries(asmox-api PRIVATE Drogon::Drogon OpenSSL::Crypto ${ARGON2_LIBRARY})
 
 target_compile_options(asmox-api PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>
+    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Werror>
 )
