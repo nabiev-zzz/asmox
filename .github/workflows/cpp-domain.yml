@@ -53,6 +53,15 @@ jobs:
       - name: Run authentication tests
         run: /tmp/asmox-authentication-tests
 
+      - name: Compile authentication session rule tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror \
+            -Iinclude src/auth_session_rules.cpp tests/auth_session_rules_test.cpp \
+            -o /tmp/asmox-auth-session-tests
+
+      - name: Run authentication session rule tests
+        run: /tmp/asmox-auth-session-tests
+
   backend-app-build:
     runs-on: ubuntu-latest
     steps:
