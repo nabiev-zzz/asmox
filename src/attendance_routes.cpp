@@ -38,7 +38,7 @@ bool read_bearer(const drogon::HttpRequestPtr &request, std::string &token) {
     return true;
 }
 
-bool is_hex_token(const std::string &value) {
+[[maybe_unused]] bool is_hex_token(const std::string &value) {
     if (value.size() != 64) return false;
     for (const unsigned char ch : value) {
         if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
@@ -48,7 +48,7 @@ bool is_hex_token(const std::string &value) {
     return true;
 }
 
-bool is_six_digit_pin(const std::string &pin) {
+[[maybe_unused]] bool is_six_digit_pin(const std::string &pin) {
     if (pin.size() != 6) return false;
     for (const unsigned char ch : pin) {
         if (!std::isdigit(ch)) return false;
@@ -56,7 +56,7 @@ bool is_six_digit_pin(const std::string &pin) {
     return true;
 }
 
-void issue_employee_qr(const drogon::HttpRequestPtr &request,
+[[maybe_unused]] void issue_employee_qr(const drogon::HttpRequestPtr &request,
                        Callback &&callback) {
     std::string bearer;
     if (!read_bearer(request, bearer)) {
@@ -118,7 +118,7 @@ void issue_employee_qr(const drogon::HttpRequestPtr &request,
         token_hash, employee_id, qr_hash);
 }
 
-void revoke_employee_qr(const drogon::HttpRequestPtr &request,
+[[maybe_unused]] void revoke_employee_qr(const drogon::HttpRequestPtr &request,
                          Callback &&callback) {
     std::string bearer;
     if (!read_bearer(request, bearer)) {
@@ -167,7 +167,7 @@ void revoke_employee_qr(const drogon::HttpRequestPtr &request,
         token_hash, credential_id);
 }
 
-void set_my_attendance_pin(const drogon::HttpRequestPtr &request,
+[[maybe_unused]] void set_my_attendance_pin(const drogon::HttpRequestPtr &request,
                            Callback &&callback) {
     std::string bearer;
     if (!read_bearer(request, bearer)) {
@@ -226,7 +226,7 @@ void set_my_attendance_pin(const drogon::HttpRequestPtr &request,
         token_hash, pin_hash);
 }
 
-void resolve_attendance_scan(const drogon::HttpRequestPtr &request,
+[[maybe_unused]] void resolve_attendance_scan(const drogon::HttpRequestPtr &request,
                              Callback &&callback) {
     std::string bearer;
     if (!read_bearer(request, bearer)) {
@@ -306,7 +306,7 @@ void resolve_attendance_scan(const drogon::HttpRequestPtr &request,
         session_hash, qr_hash, challenge_hash);
 }
 
-void confirm_attendance_scan(const drogon::HttpRequestPtr &request,
+[[maybe_unused]] void confirm_attendance_scan(const drogon::HttpRequestPtr &request,
                              Callback &&callback) {
     std::string bearer;
     if (!read_bearer(request, bearer)) {
@@ -906,18 +906,21 @@ void register_attendance_routes() {
         }, {drogon::Patch});
     drogon::app().registerHandler(
         "/api/v1/guard/employee-qr",
-        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
-            issue_employee_qr(request, std::move(callback));
+        [](const drogon::HttpRequestPtr &, Callback &&callback) {
+            error(callback, drogon::k410Gone, "LEGACY_QR_FLOW_DISABLED",
+                  "Endi Qorovul xodim QR-kodini yaratmaydi. Qorovul umumiy QR chiqaradi, xodim esa o‘z telefonidan skanerlaydi.");
         }, {drogon::Post});
     drogon::app().registerHandler(
         "/api/v1/guard/employee-qr/revoke",
-        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
-            revoke_employee_qr(request, std::move(callback));
+        [](const drogon::HttpRequestPtr &, Callback &&callback) {
+            error(callback, drogon::k410Gone, "LEGACY_QR_FLOW_DISABLED",
+                  "Shaxsiy xodim QR-kodlari bekor qilindi. Qorovulning vaqtinchalik QR sessiyasi ishlatiladi.");
         }, {drogon::Patch});
     drogon::app().registerHandler(
         "/api/v1/me/attendance-pin",
-        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
-            set_my_attendance_pin(request, std::move(callback));
+        [](const drogon::HttpRequestPtr &, Callback &&callback) {
+            error(callback, drogon::k410Gone, "LEGACY_PIN_FLOW_DISABLED",
+                  "Davomat QR orqali xodimning tizimga kirgan akkaunti bilan tasdiqlanadi.");
         }, {drogon::Post});
     drogon::app().registerHandler(
         "/api/v1/attendance/my",
@@ -926,13 +929,15 @@ void register_attendance_routes() {
         }, {drogon::Get});
     drogon::app().registerHandler(
         "/api/v1/attendance/scan/resolve",
-        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
-            resolve_attendance_scan(request, std::move(callback));
+        [](const drogon::HttpRequestPtr &, Callback &&callback) {
+            error(callback, drogon::k410Gone, "LEGACY_QR_FLOW_DISABLED",
+                  "Davomatni xodim Qorovul ekranidagi QR-kodni skanerlash orqali qayd etadi.");
         }, {drogon::Post});
     drogon::app().registerHandler(
         "/api/v1/attendance/scan/confirm",
-        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
-            confirm_attendance_scan(request, std::move(callback));
+        [](const drogon::HttpRequestPtr &, Callback &&callback) {
+            error(callback, drogon::k410Gone, "LEGACY_QR_FLOW_DISABLED",
+                  "PIN bilan Qorovul skaneri oqimi o‘chirildi. Yangi xodim QR skaneridan foydalaning.");
         }, {drogon::Post});
     drogon::app().registerHandler(
         "/api/v1/attendance/adjustments",
