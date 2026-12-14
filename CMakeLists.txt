@@ -14,7 +14,10 @@ find_package(Drogon CONFIG REQUIRED)
 
 add_executable(asmox-api
     src/main.cpp
+    src/attendance_rules.cpp
 )
+
+target_include_directories(asmox-api PRIVATE include)
 
 target_link_libraries(asmox-api PRIVATE Drogon::Drogon)
 
