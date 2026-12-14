@@ -130,7 +130,16 @@ void login(const drogon::HttpRequestPtr &request,
                 users[0]["display_name"].as<std::string>();
             const std::string raw_token = security::generate_session_token();
             const std::string token_hash = security::sha256_hex(raw_token);
-            const std::string ttl = session_ttl_seconds();
+            std::string ttl;
+            try {
+                ttl = session_ttl_seconds();
+            } catch (...) {
+                send_error(*response_callback,
+                           drogon::k500InternalServerError,
+                           "SESSION_CONFIGURATION_INVALID",
+                           "Session lifetime configuration is invalid.");
+                return;
+            }
             const std::string ip_address =
                 request->peerAddr().toIp();
             const std::string user_agent =
