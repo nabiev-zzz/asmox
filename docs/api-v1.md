@@ -17,7 +17,7 @@ Status: design baseline. The C++ core now validates bearer-token syntax and eval
 - `GET /health` — process liveness; no database guarantee.
 - `GET /ready` — readiness; verifies PostgreSQL connectivity.
 
-## Authentication
+## Authentication and employee registration
 
 The initial account credential contract is an email address or phone number plus a password. The phone/email verification and recovery channel must be finalized before public account creation is enabled.
 
@@ -29,6 +29,26 @@ The initial account credential contract is an email address or phone number plus
 Use `Authorization: Bearer <session_token>` for protected routes. The backend rejects malformed bearer tokens before attempting a database lookup. Session-state evaluation must reject missing, revoked, expired, inactive-user, inactive-membership, and inactive-restaurant sessions. A session without a selected restaurant is valid only for endpoints that explicitly allow pre-selection; tenant-scoped operations must require an active membership. Session tokens are opaque random values, not self-contained JWTs. This allows immediate revocation and avoids trusting client-held role claims. Store only the SHA-256 token digest in `auth_sessions`; compare the digest on each authenticated request. Enforce expiry, user active state, session revocation, and active membership on every request. Never log the bearer token or password.
 
 Session lifetime, idle timeout, account recovery, phone OTP provider, and password reset policy remain production decisions. Do not enable public sign-up until verification and abuse controls are in place.
+
+### Employee job-position profiles
+
+During employee registration, the employee selects their job position. The initial position catalog is:
+
+| Code | Display name |
+|---|---|
+| `runner` | Ranner |
+| `waiter` | Ofitsiant |
+| `bar` | Bar |
+| `pass` | Razdacha |
+| `steak` | Steyk |
+| `grill` | Mangal |
+| `salad` | Salatchi |
+
+“Runner” and “ranner” are one position, not two different positions. The selected profile is created with `pending` status. An owner or authorized manager must approve it before the employee is treated as active in that position. An employee cannot approve their own position or grant themselves owner, manager, or guard permissions.
+
+Each employee has one shared identity, attendance history, schedule and payroll identity, but every assigned job position has its own independent profile row and role-specific `profile_data`. This supports one person having multiple restaurant jobs without duplicating their employee account or attendance/pay records. A unique constraint prevents duplicate profiles for the same employee and position. The API must validate `profile_data` against a strict schema for the selected position; never accept arbitrary permission fields from it.
+
+The database foundation is in `database/migrations/005_employee_position_profiles.sql`. The employee registration HTTP flow and role-specific profile screens are not implemented yet.
 
 ## Shared scanner and employee credentials
 
