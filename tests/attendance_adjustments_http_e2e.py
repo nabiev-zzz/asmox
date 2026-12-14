@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Live HTTP integration tests for attendance correction endpoints.
+
+Uses only Python's standard library. The test database must already have all
+ASMOX migrations applied and be disposable.
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE = "http://127.0.0.1:8080"
+MANAGER_TOKEN = "e2e-manager-token-" + "m" * 48
+EMPLOYEE_TOKEN = "e2e-employee-token-" + "e" * 48
+OTHER_MANAGER_TOKEN = "e2e-other-manager-token-" + "o" * 48
+
+RESTAURANT = "10000000-0000-4000-8000-000000000001"
+OTHER_RESTAURANT = "10000000-0000-4000-8000-000000000002"
+MANAGER_USER = "20000000-0000-4000-8000-000000000001"
+EMPLOYEE_USER = "20000000-0000-4000-8000-000000000002"
+OTHER_EMPLOYEE_USER = "20000000-0000-4000-8000-000000000003"
+OTHER_MANAGER_USER = "20000000-0000-4000-8000-000000000004"
+MANAGER_MEMBER = "30000000-0000-4000-8000-000000000001"
+EMPLOYEE_MEMBER = "30000000-0000-4000-8000-000000000002"
+OTHER_EMPLOYEE_MEMBER = "30000000-0000-4000-8000-000000000003"
+OTHER_MANAGER_MEMBER = "30000000-0000-4000-8000-000000000004"
+EMPLOYEE_ID = "40000000-0000-4000-8000-000000000001"
+OTHER_EMPLOYEE_ID = "40000000-0000-4000-8000-000000000002"
+APPROVE_SESSION = "50000000-0000-4000-8000-000000000001"
+REJECT_SESSION = "50000000-0000-4000-8000-000000000002"
+FOREIGN_SESSION = "50000000-0000-4000-8000-000000000003"
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+    print("PASS:", message, flush=True)
+
+
+def sql_quote(value):
+    return "'" + value.replace("'", "''") + "'"
+
+
+def seed_database():
+    manager_hash = hashlib.sha256(MANAGER_TOKEN.encode()).hexdigest()
+    employee_hash = hashlib.sha256(EMPLOYEE_TOKEN.encode()).hexdigest()
+    other_manager_hash = hashlib.sha256(OTHER_MANAGER_TOKEN.encode()).hexdigest()
+    sql = f"""
+BEGIN;
+INSERT INTO restaurants(id,name) VALUES
+ ('{RESTAURANT}','ASMOX HTTP E2E'),
+ ('{OTHER_RESTAURANT}','ASMOX HTTP E2E Other Tenant');
+INSERT INTO users(id,email,display_name) VALUES
+ ('{MANAGER_USER}','e2e-manager@asmox.test','E2E Manager'),
+ ('{EMPLOYEE_USER}','e2e-employee@asmox.test','E2E Employee'),
+ ('{OTHER_EMPLOYEE_USER}','e2e-other-employee@asmox.test','E2E Other Employee'),
+ ('{OTHER_MANAGER_USER}','e2e-other-manager@asmox.test','E2E Other Manager');
+INSERT INTO restaurant_memberships(id,restaurant_id,user_id,role) VALUES
+ ('{MANAGER_MEMBER}','{RESTAURANT}','{MANAGER_USER}','manager'),
+ ('{EMPLOYEE_MEMBER}','{RESTAURANT}','{EMPLOYEE_USER}','employee'),
+ ('{OTHER_EMPLOYEE_MEMBER}','{RESTAURANT}','{OTHER_EMPLOYEE_USER}','employee'),
+ ('{OTHER_MANAGER_MEMBER}','{OTHER_RESTAURANT}','{OTHER_MANAGER_USER}','manager');
+INSERT INTO employees(id,restaurant_id,membership_id,employee_code,full_name) VALUES
+ ('{EMPLOYEE_ID}','{RESTAURANT}','{EMPLOYEE_MEMBER}','E2E-001','E2E Employee'),
+ ('{OTHER_EMPLOYEE_ID}','{RESTAURANT}','{OTHER_EMPLOYEE_MEMBER}','E2E-002','E2E Other Employee');
+INSERT INTO auth_sessions(user_id,restaurant_id,membership_id,token_hash,expires_at)
+VALUES
+ ('{MANAGER_USER}','{RESTAURANT}','{MANAGER_MEMBER}','{manager_hash}',now()+interval '1 day'),
+ ('{EMPLOYEE_USER}','{RESTAURANT}','{EMPLOYEE_MEMBER}','{employee_hash}',now()+interval '1 day'),
+ ('{OTHER_MANAGER_USER}','{OTHER_RESTAURANT}','{OTHER_MANAGER_MEMBER}','{other_manager_hash}',now()+interval '1 day');
+INSERT INTO attendance_sessions(id,restaurant_id,employee_id,clock_in_at,clock_out_at,status,clock_in_method,clock_out_method)
+VALUES
+ ('{APPROVE_SESSION}','{RESTAURANT}','{EMPLOYEE_ID}',clock_timestamp()-interval '8 hours',clock_timestamp()-interval '1 hour','pending_approval','qr','qr'),
+ ('{REJECT_SESSION}','{RESTAURANT}','{EMPLOYEE_ID}',clock_timestamp()-interval '7 hours',clock_timestamp()-interval '30 minutes','pending_approval','qr','qr'),
+ ('{FOREIGN_SESSION}','{RESTAURANT}','{OTHER_EMPLOYEE_ID}',clock_timestamp()-interval '6 hours',clock_timestamp()-interval '20 minutes','pending_approval','qr','qr');
+COMMIT;
+"""
+    subprocess.run(
+        ["psql", "-v", "ON_ERROR_STOP=1"],
+        input=sql,
+        text=True,
+        check=True,
+        env=os.environ.copy(),
+    )
+
+
+def request(method, path, token=None, payload=None):
+    data = None if payload is None else json.dumps(payload).encode()
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as response:
+            raw = response.read().decode()
+            return response.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode()
+        try:
+            body = json.loads(raw) if raw else {}
+        except json.JSONDecodeError:
+            body = {"raw": raw}
+        return error.code, body
+
+
+def expect(status, expected, body, label):
+    check(status == expected, f"{label} (HTTP {status}, expected {expected}; body={body})")
+
+
+def main():
+    seed_database()
+    process = subprocess.Popen(
+        ["./build/asmox-api"],
+        env=os.environ.copy(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        ready = False
+        for _ in range(40):
+            if process.poll() is not None:
+                raise RuntimeError("ASMOX API exited before becoming ready")
+            try:
+                with urllib.request.urlopen(BASE + "/ready", timeout=2) as response:
+                    if response.status == 200:
+                        ready = True
+                        break
+            except Exception:
+                time.sleep(0.5)
+        check(ready, "HTTP server starts and PostgreSQL readiness succeeds")
+
+        status, body = request("GET", "/api/v1/manager/attendance-adjustments")
+        expect(status, 401, body, "Missing bearer token is rejected")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
+            {"session_id": APPROVE_SESSION,
+             "proposed_clock_in": "2026-12-14T08:00:00+05:00",
+             "reason": "Forgot to scan at arrival"}
+        )
+        expect(status, 201, body, "Employee can submit own correction")
+        approved_id = body["adjustment_id"]
+        check(body["status"] == "pending", "New correction begins pending")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
+            {"session_id": APPROVE_SESSION,
+             "proposed_clock_out": "2026-12-14T17:00:00+05:00",
+             "reason": "Duplicate request"}
+        )
+        expect(status, 409, body, "Duplicate pending correction is rejected")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
+            {"session_id": FOREIGN_SESSION,
+             "proposed_clock_in": "2026-12-14T08:00:00+05:00",
+             "reason": "Not my session"}
+        )
+        expect(status, 403, body, "Employee cannot request another employee's session")
+
+        status, body = request("GET", "/api/v1/manager/attendance-adjustments", EMPLOYEE_TOKEN)
+        expect(status, 403, body, "Employee cannot access manager correction queue")
+
+        status, body = request("GET", "/api/v1/manager/attendance-adjustments", MANAGER_TOKEN)
+        expect(status, 200, body, "Manager can read correction queue")
+        check(body["count"] == 1, "Manager sees exactly the pending request in own restaurant")
+
+        status, body = request("GET", "/api/v1/manager/attendance-adjustments", OTHER_MANAGER_TOKEN)
+        expect(status, 200, body, "Other tenant manager can read own queue")
+        check(body["count"] == 0, "Other tenant cannot see this restaurant's correction")
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance-adjustments/decision", OTHER_MANAGER_TOKEN,
+            {"adjustment_id": approved_id, "decision": "approve"}
+        )
+        expect(status, 409, body, "Other tenant cannot decide this correction")
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance-adjustments/decision", MANAGER_TOKEN,
+            {"adjustment_id": approved_id, "decision": "approve",
+             "note": "Verified against shift records"}
+        )
+        expect(status, 200, body, "Manager can approve correction")
+        check(body["status"] == "approved", "Approval decision is persisted")
+        check(body["applied_clock_in"].startswith("2026-12-14 03:00:00"),
+              "Approved clock-in is applied to attendance session")
+
+        status, body = request(
+            "POST", "/api/v1/attendance/adjustments", EMPLOYEE_TOKEN,
+            {"session_id": REJECT_SESSION,
+             "proposed_clock_out": "2026-12-14T16:00:00+05:00",
+             "reason": "Clock-out scan time was incorrect"}
+        )
+        expect(status, 201, body, "Employee can submit a second session correction")
+        rejected_id = body["adjustment_id"]
+
+        status, body = request(
+            "PATCH", "/api/v1/manager/attendance-adjustments/decision", MANAGER_TOKEN,
+            {"adjustment_id": rejected_id, "decision": "reject",
+             "note": "Evidence does not support this time"}
+        )
+        expect(status, 200, body, "Manager can reject correction")
+        check(body["status"] == "rejected", "Rejection decision is persisted")
+
+        status, body = request("GET", "/api/v1/manager/attendance-adjustments", MANAGER_TOKEN)
+        expect(status, 200, body, "Manager queue remains available after decisions")
+        check(body["count"] == 0, "Decided corrections no longer appear in pending queue")
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    print("All attendance correction HTTP E2E checks passed.", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print("HTTP E2E FAILED:", exc, file=sys.stderr, flush=True)
+        sys.exit(1)
