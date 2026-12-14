@@ -7,6 +7,8 @@
 
 #include <charconv>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -37,6 +39,59 @@ unsigned short parsePort(const char *name, unsigned short defaultValue) {
         throw std::runtime_error(std::string(name) + " must be an integer between 1 and 65535");
     }
     return static_cast<unsigned short>(parsed);
+}
+
+void importRestaurantDirectory() {
+    const char *configuredPath = std::getenv("ASMOX_RESTAURANT_DIRECTORY_FILE");
+    const std::string path = configuredPath != nullptr && *configuredPath != '\0'
+        ? configuredPath : "/app/database/seeds/restaurant_directory.json";
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        LOG_INFO << "Restaurant directory seed not present; skipping startup import.";
+        return;
+    }
+    const std::string payload(
+        std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    if (payload.empty() || payload == "[]\n" || payload == "[]") {
+        LOG_INFO << "Restaurant directory seed is empty; skipping startup import.";
+        return;
+    }
+    if (payload.size() > 25U * 1024U * 1024U) {
+        throw std::runtime_error("Restaurant directory seed exceeds the 25 MiB safety limit.");
+    }
+    const auto first = payload.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos || payload[first] != '[') {
+        throw std::runtime_error("Restaurant directory seed must be a JSON array.");
+    }
+
+    const auto imported = drogon::app().getDbClient()->execSqlSync(
+        "INSERT INTO restaurants (name, directory_source, directory_source_id, "
+        "region, district, address, latitude, longitude, category, phone, website, "
+        "source_updated_at, is_claimed) "
+        "SELECT left(btrim(x.name), 160), 'openstreetmap', x.source_id, "
+        "NULLIF(x.region, ''), NULLIF(x.district, ''), NULLIF(x.address, ''), "
+        "x.latitude, x.longitude, NULLIF(x.category, ''), NULLIF(x.phone, ''), "
+        "NULLIF(x.website, ''), NULLIF(x.source_updated_at, '')::timestamptz, false "
+        "FROM jsonb_to_recordset($1::jsonb) AS x("
+        "source_id text, name text, region text, district text, address text, "
+        "latitude double precision, longitude double precision, category text, "
+        "phone text, website text, source_updated_at text) "
+        "WHERE NULLIF(btrim(x.name), '') IS NOT NULL "
+        "AND NULLIF(x.source_id, '') IS NOT NULL "
+        "AND (x.latitude IS NULL OR x.latitude BETWEEN -90 AND 90) "
+        "AND (x.longitude IS NULL OR x.longitude BETWEEN -180 AND 180) "
+        "ON CONFLICT (directory_source, directory_source_id) "
+        "WHERE directory_source IS NOT NULL AND directory_source_id IS NOT NULL "
+        "DO UPDATE SET name = EXCLUDED.name, region = EXCLUDED.region, "
+        "district = EXCLUDED.district, address = EXCLUDED.address, "
+        "latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, "
+        "category = EXCLUDED.category, phone = EXCLUDED.phone, "
+        "website = EXCLUDED.website, source_updated_at = EXCLUDED.source_updated_at, "
+        "is_active = true, updated_at = clock_timestamp() "
+        "RETURNING id",
+        payload);
+    LOG_INFO << "Restaurant directory snapshot imported/upserted "
+             << imported.size() << " places from OpenStreetMap.";
 }
 
 void configureDatabase() {
@@ -73,6 +128,13 @@ int main() {
         // Startup errors identify missing/invalid configuration only.
         // Never print database credentials or connection strings.
         LOG_FATAL << "ASMOX startup configuration error: " << error.what();
+        return 1;
+    }
+
+    try {
+        importRestaurantDirectory();
+    } catch (const std::exception &error) {
+        LOG_FATAL << "ASMOX restaurant directory import failed: " << error.what();
         return 1;
     }
 
