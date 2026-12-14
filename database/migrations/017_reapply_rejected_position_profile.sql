@@ -3,7 +3,7 @@
 BEGIN;
 
 ALTER TABLE employee_position_profiles
-    DROP CONSTRAINT employee_position_profiles_restaurant_id_employee_id_position_code_key;
+    DROP CONSTRAINT employee_position_profiles_restaurant_id_employee_id_position_c;
 
 CREATE UNIQUE INDEX employee_position_profiles_one_live_role_uq
     ON employee_position_profiles(restaurant_id, employee_id, position_code)
