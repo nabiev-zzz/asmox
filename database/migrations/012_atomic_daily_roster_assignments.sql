@@ -65,6 +65,15 @@ BEGIN
     -- Delete-and-reinsert is one transaction; append-only triggers preserve
     -- the complete before/after history if any subsequent validation fails,
     -- the whole operation (including history) rolls back.
+    -- Re-attribute existing rows to the currently authenticated manager before
+    -- replacement. This allows a new active manager to safely revise work
+    -- originally assigned by a membership that has since been deactivated.
+    UPDATE daily_position_assignments
+       SET assigned_by = p_actor_membership_id,
+           updated_at = clock_timestamp()
+     WHERE restaurant_id = p_restaurant_id AND roster_id = v_roster_id
+       AND assigned_by <> p_actor_membership_id;
+
     DELETE FROM daily_position_assignments
      WHERE restaurant_id = p_restaurant_id AND roster_id = v_roster_id;
 
