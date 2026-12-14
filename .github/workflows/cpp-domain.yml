@@ -43,3 +43,20 @@ jobs:
 
       - name: Run credential security tests
         run: /tmp/asmox-credential-tests
+
+  backend-app-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install backend build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes cmake g++ libdrogon-dev libssl-dev libargon2-dev
+
+      - name: Configure complete backend
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile complete backend
+        run: cmake --build build --parallel 2
