@@ -6,7 +6,8 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Current module
 
-- Employee profiles and individual work schedules.
+- Employee profiles, individual work schedules, and separate job-position profiles (runner, waiter, bar, pass/razdacha, steak, grill, salad).
+- Employee-selected positions require owner/manager approval; one employee can hold multiple distinct position profiles.
 - Personal QR-based clock-in and clock-out, with server-recorded timestamps.
 - Guard attendance verification and exception reporting.
 - Hourly wage calculation from approved worked time.
