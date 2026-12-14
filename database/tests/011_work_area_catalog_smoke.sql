@@ -19,7 +19,7 @@ BEGIN
 
     BEGIN
         INSERT INTO restaurant_work_areas(restaurant_id, code, display_name, created_by, updated_by)
-        VALUES (v_restaurant, 'THIRD-HALL', 'Duplicate', v_manager, v_manager);
+        VALUES (v_restaurant, 'third-hall', 'Duplicate', v_manager, v_manager);
         RAISE EXCEPTION 'Case-insensitive duplicate code unexpectedly accepted';
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
