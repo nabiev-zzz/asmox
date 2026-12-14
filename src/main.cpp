@@ -1,6 +1,7 @@
 #include "asmox/auth_routes.h"
 #include "asmox/attendance_routes.h"
 #include "asmox/manager_routes.h"
+#include "asmox/owner_routes.h"
 
 #include <drogon/drogon.h>
 #include <drogon/orm/DbClient.h>
@@ -142,6 +143,7 @@ int main() {
 
     asmox::http::register_auth_routes();
     asmox::http::register_manager_routes();
+    asmox::http::register_owner_routes();
     asmox::http::register_attendance_routes();
 
     drogon::app()
