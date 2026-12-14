@@ -6,8 +6,8 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Current module
 
-- Employee profiles, individual work schedules, and separate job-position profiles (runner, waiter, bar, pass/razdacha, steak, grill, salad).
-- Employee-selected positions require owner/manager approval; one employee can hold multiple distinct position profiles.
+- Employee profiles and job roles; restaurant work areas are separate from job titles. Manager daily work-area allocation is limited to runners and waiters.
+- Employee-selected job-role profiles require owner/manager approval. Manager sets each employee's day status to `ACTIVE` or `OFF`; returning from a rest day restores `ACTIVE` without deleting history.
 - Personal QR-based clock-in and clock-out, with server-recorded timestamps.
 - Guard attendance verification and exception reporting.
 - Hourly wage calculation from approved worked time.
@@ -24,7 +24,7 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Repository status
 
-The repository contains the C++ backend scaffold, PostgreSQL schema, one-time scan-challenge workflow, revocable opaque authentication-session schema, and credential security primitives. PostgreSQL 16 CI validates the schema, atomic attendance workflow, and authentication sessions. C++ CI compiles and tests attendance state rules, cryptographically random QR/session token generation, SHA-256 token digests, and Argon2id password/PIN hashing and verification.
+The repository contains the C++ backend scaffold, PostgreSQL schema, one-time scan-challenge workflow, revocable opaque authentication-session schema, manager-controlled daily roster and work-area rules, per-day employee `ACTIVE`/`OFF` status with append-only history, and credential security primitives. PostgreSQL 16 CI validates the schema, atomic attendance workflow, and authentication sessions. C++ CI compiles and tests attendance state rules, cryptographically random QR/session token generation, SHA-256 token digests, and Argon2id password/PIN hashing and verification.
 
 The HTTP server now has:
 - `GET /health`: lightweight process liveness check.
