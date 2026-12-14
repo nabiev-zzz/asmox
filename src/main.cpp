@@ -23,10 +23,10 @@ std::string requiredEnv(const char *name) {
     return value;
 }
 
-unsigned short databasePort() {
-    const char *value = std::getenv("ASMOX_DB_PORT");
+unsigned short parsePort(const char *name, unsigned short defaultValue) {
+    const char *value = std::getenv(name);
     if (value == nullptr || *value == '\0') {
-        return 5432;
+        return defaultValue;
     }
 
     unsigned int parsed = 0;
@@ -34,7 +34,7 @@ unsigned short databasePort() {
     const auto result = std::from_chars(input.data(), input.data() + input.size(), parsed);
     if (result.ec != std::errc{} || result.ptr != input.data() + input.size() ||
         parsed == 0 || parsed > 65535) {
-        throw std::runtime_error("ASMOX_DB_PORT must be an integer between 1 and 65535");
+        throw std::runtime_error(std::string(name) + " must be an integer between 1 and 65535");
     }
     return static_cast<unsigned short>(parsed);
 }
@@ -42,7 +42,7 @@ unsigned short databasePort() {
 void configureDatabase() {
     drogon::orm::PostgresConfig config;
     config.host = requiredEnv("ASMOX_DB_HOST");
-    config.port = databasePort();
+    config.port = parsePort("ASMOX_DB_PORT", 5432);
     config.databaseName = requiredEnv("ASMOX_DB_NAME");
     config.username = requiredEnv("ASMOX_DB_USER");
     config.password = requiredEnv("ASMOX_DB_PASSWORD");
@@ -75,12 +75,12 @@ int main() {
         return 1;
     }
 
-    asmox::http::register_auth_routes();
+    unsigned short port = 8080;\n    try {\n        port = parsePort("PORT", 8080);\n    } catch (const std::exception &error) {\n        LOG_FATAL << "ASMOX server configuration error: " << error.what();\n        return 1;\n    }\n\n    asmox::http::register_auth_routes();
     asmox::http::register_manager_routes();
     asmox::http::register_attendance_routes();
 
     drogon::app()
-        .addListener("0.0.0.0", 8080)
+        .addListener("0.0.0.0", port)
         .setThreadNum(1)
         .registerHandler(
             "/health",
