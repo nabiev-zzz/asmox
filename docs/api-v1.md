@@ -1,6 +1,6 @@
 # ASMOX API v1 — Attendance, Authentication and Daily Operations
 
-Status: authentication, manager employee invitation/account activation, job-profile approval, work-area and daily roster APIs, employee QR/PIN credential setup, and protected QR attendance scan/confirmation handlers are implemented. Attendance history/review APIs and manager/employee screens are not implemented yet.
+Status: authentication, employee onboarding, job-profile approval, work-area and daily roster APIs, QR/PIN attendance, manager attendance decisions, and employee attendance correction requests with manager review are implemented. Attendance history/review APIs and manager/employee screens are not implemented yet.
 
 ## API rules
 
@@ -115,12 +115,15 @@ Manager attendance monitoring and completed-session decisions (implemented):
 - Every decision is stored in append-only `attendance_session_decisions` with the manager, timestamp, decision and pre-decision session snapshot. The original attendance events are never edited.
 - A rejected session is not treated as approved work time. Payroll calculation/finalization is a separate future workflow.
 
+Attendance correction request and manager review endpoints (implemented):
+- `POST /api/v1/attendance/adjustments` — employee submits `{ "session_id": "uuid", "proposed_clock_in": "2026-12-14T08:00:00+05:00", "proposed_clock_out": null, "reason": "Forgot to scan at arrival" }`. At least one proposed timestamp and a reason of 3–1000 characters are required. The session and employee identity are derived from the authenticated employee membership; employees cannot request changes to another employee’s session. Only one pending correction request is allowed per session.
+- `GET /api/v1/manager/attendance-adjustments` — owner/manager sees pending requests in the selected restaurant, including employee, original times, proposed times, reason and immutable request history.
+- `PATCH /api/v1/manager/attendance-adjustments/decision` — accepts `{ "adjustment_id": "uuid", "decision": "approve", "note": "optional" }` or `{ "adjustment_id": "uuid", "decision": "reject", "note": "reason" }`. Rejection requires a reason of at least 3 characters.
+- Approval atomically applies the proposed clock-in/out values to the attendance session (a null proposed value preserves the existing value); rejection leaves the session unchanged. The original QR attendance events are never modified. The adjustment request and decision are preserved in append-only `attendance_adjustment_history`.
+
 Not yet implemented:
-- Manager attendance exception review queue and employee correction requests.
 - `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view within the active restaurant.
 - `POST /api/v1/attendance/{session_id}/reviews` — reports an exception; guard cannot change timestamps or pay rates.
-- `POST /api/v1/attendance/{session_id}/adjustments` — requests a correction with a reason.
-- `POST /api/v1/attendance/adjustments/{adjustment_id}/decision` — authorized approval/rejection; original events remain immutable.
 
 ## Authorization baseline
 
