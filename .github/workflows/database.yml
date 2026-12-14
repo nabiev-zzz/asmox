@@ -90,3 +90,24 @@ jobs:
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/015_attendance_off_day_guard.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/016_manager_attendance_decisions.sql
           psql -h localhost -U asmox -d asmox_test -v ON_ERROR_STOP=1 -f database/tests/017_attendance_adjustment_integrity.sql
+
+      - name: Build ASMOX HTTP API for end-to-end tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes cmake g++ libdrogon-dev libjsoncpp-dev uuid-dev libmariadb-dev libbrotli-dev libhiredis-dev libyaml-cpp-dev libssl-dev libargon2-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+
+      - name: Run live attendance correction HTTP tests
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: asmox_test
+          PGUSER: asmox
+          PGPASSWORD: asmox_test_password
+          ASMOX_DB_HOST: 127.0.0.1
+          ASMOX_DB_PORT: 5432
+          ASMOX_DB_NAME: asmox_test
+          ASMOX_DB_USER: asmox
+          ASMOX_DB_PASSWORD: asmox_test_password
+        run: python3 tests/attendance_adjustments_http_e2e.py
