@@ -1,6 +1,6 @@
 # ASMOX API v1 — Attendance, Authentication and Daily Operations
 
-Status: design baseline. The C++ core validates bearer-token syntax and session lifecycle facts. Database-backed authentication middleware, employee registration, daily roster HTTP handlers, and other business HTTP handlers are not implemented yet.
+Status: authentication HTTP endpoints are implemented. Employee registration, protected attendance endpoints, and daily roster HTTP handlers are not implemented yet.
 
 ## API rules
 
@@ -20,12 +20,12 @@ Status: design baseline. The C++ core validates bearer-token syntax and session 
 
 Accounts use email or phone plus password. Phone/email verification and recovery must be finalized before public account creation is enabled.
 
-- `POST /api/v1/auth/login` — verifies Argon2id password and creates an opaque 256-bit bearer token; only its SHA-256 digest is stored.
-- `POST /api/v1/auth/select-restaurant` — binds the session to an active membership belonging to the user.
+- `POST /api/v1/auth/login` — accepts `{ "identifier": "email-or-phone", "password": "..." }`, verifies Argon2id password and creates an opaque 256-bit bearer token; only its SHA-256 digest is stored. Default session lifetime is 24 hours; configure `ASMOX_SESSION_TTL_SECONDS` between 300 and 2592000 seconds.
+- `POST /api/v1/auth/select-restaurant` — accepts `{ "restaurant_id": "uuid" }` and binds the session to an active membership belonging to the user.
 - `GET /api/v1/me` — returns authenticated user and membership context.
 - `POST /api/v1/auth/logout` — immediately revokes the session.
 
-Session tokens are opaque random values, not JWTs. Check expiry, revocation, user and membership activity on every request. Session lifetime, idle timeout, recovery and phone OTP provider remain production decisions.
+Session tokens are opaque random values, not JWTs. The implemented `/api/v1/me` route checks expiry, revocation, user and selected membership/restaurant activity. Logout immediately revokes the session. Idle timeout, recovery and phone OTP provider remain production decisions.
 
 ### Employee job roles and profiles
 
