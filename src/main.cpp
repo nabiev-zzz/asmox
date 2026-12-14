@@ -132,13 +132,6 @@ int main() {
         return 1;
     }
 
-    try {
-        importRestaurantDirectory();
-    } catch (const std::exception &error) {
-        LOG_FATAL << "ASMOX restaurant directory import failed: " << error.what();
-        return 1;
-    }
-
     unsigned short port = 8080;
     try {
         port = parsePort("PORT", 8080);
@@ -154,6 +147,14 @@ int main() {
     drogon::app()
         .addListener("0.0.0.0", port)
         .setThreadNum(1)
+        .registerBeginningAdvice([] {
+            try {
+                importRestaurantDirectory();
+            } catch (const std::exception &error) {
+                LOG_FATAL << "ASMOX restaurant directory import failed: " << error.what();
+                drogon::app().quit();
+            }
+        })
         .registerHandler(
             "/health",
             [](const drogon::HttpRequestPtr &,
