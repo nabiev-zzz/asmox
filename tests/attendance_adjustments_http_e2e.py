@@ -235,12 +235,13 @@ def main():
         )
         check("1" in api_query_result.splitlines(), "Exact QR resolve SQL returns the employee row")
 
+        status, body = request("PATCH", "/api/v1/guard/employee-qr/revoke", MANAGER_TOKEN, {"credential_id": "00000000-0000-4000-8000-000000000000"})
+        expect(status, 403, body, "Manager cannot revoke employee QR credentials")
+
         status, body = request(
             "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
             {"qr_token": qr_token}
         )
-        status, body = request("PATCH", "/api/v1/guard/employee-qr/revoke", MANAGER_TOKEN, {"credential_id": "00000000-0000-4000-8000-000000000000"})
-        expect(status, 403, body, "Manager cannot revoke employee QR credentials")
         expect(status, 200, body, "Guard can resolve an employee QR scan")
         check(body["intended_action"] == "clock_in", "First QR scan is identified as clock-in")
         check(body["requires_pin"] is True, "QR scan requires a second identity check")
