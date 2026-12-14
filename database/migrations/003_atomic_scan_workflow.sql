@@ -237,4 +237,7 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION issue_attendance_scan_challenge(uuid, uuid, char, char, char) FROM PUBLIC;
+REVOKE ALL ON FUNCTION confirm_attendance_scan(uuid, char, char) FROM PUBLIC;
+
 COMMIT;
