@@ -6,10 +6,10 @@ Status: design baseline. The C++ core validates bearer-token syntax and session 
 
 - Base path: `/api/v1`.
 - JSON request and response bodies use UTF-8.
-- The server determines current timestamps. Clients must not submit attendance or audit timestamps.
-- The server derives restaurant and actor from the authenticated session; client-supplied `restaurant_id`, role, and actor IDs are never authoritative.
+- Server determines current timestamps. Clients must not submit attendance or audit timestamps.
+- Restaurant and actor come from the authenticated session, never client-supplied IDs or roles.
 - All tenant-owned reads and writes are scoped to the active restaurant.
-- Mutating operations use database transactions and stable machine-readable errors.
+- Mutations use database transactions and stable machine-readable errors.
 
 ## Health
 
@@ -27,46 +27,45 @@ Accounts use email or phone plus password. Phone/email verification and recovery
 
 Session tokens are opaque random values, not JWTs. Check expiry, revocation, user and membership activity on every request. Session lifetime, idle timeout, recovery and phone OTP provider remain production decisions.
 
-### Employee job-position profiles
+### Employee job roles and profiles
 
-At registration an employee selects their requested job position:
+At registration an employee selects their actual job role. Confirmed initial roles are:
+- `runner` — Ranner
+- `waiter` — Ofitsiant
 
-| Code | Display name |
-|---|---|
-| `runner` | Ranner |
-| `waiter` | Ofitsiant |
-| `bar` | Bar |
-| `pass` | Razdacha |
-| `steak` | Steyk |
-| `grill` | Mangal |
-| `salad` | Salatchi |
+A selected profile remains pending until an active owner/manager approves it. One employee identity may have multiple approved job-role profiles. Attendance and payroll remain attached to the shared employee identity. Do not treat a station/work area as an employee job role. Additional actual job titles will be added when confirmed by the restaurant operator.
 
-The selected profile is pending until an active owner/manager approves it. An employee cannot approve their own profile or grant themselves privileged system roles. One employee identity can have multiple separate position profiles, while attendance and payroll remain attached to the shared employee identity. Position-specific data must be validated against strict server-side schemas.
+### Work areas and manager-controlled daily assignment
 
-### Manager-controlled daily position assignment
+A work area is a station/location where work is performed, not a job title. Examples include:
+- Mangal
+- Bar
+- Salat
+- Razdacha
+- 1-zal, 2-zal, 3-zal
+- other restaurant-defined halls or stations.
 
-Every restaurant-local work date has one daily roster. The manager independently creates and controls that day's allocations. The manager chooses, for each employee:
-- the employee's already-approved job profile (for example waiter or runner);
-- the work area (for example 1-zal, 2-zal, 3-zal, bar, razdacha, steak or grill station);
-- an optional numbered place within that job and area (for example waiter #1, #2, #3 in 1-zal);
+The restaurant's owner/manager maintains its work-area catalog. Every restaurant-local work date has one daily roster. The manager independently chooses, for each employee:
+- the employee's approved job-role profile (such as waiter or runner);
+- the work area/station where that employee will work that day;
 - an optional operational note.
 
-The work-area catalog is restaurant-specific and maintained by an active owner/manager. It can be adapted to the restaurant's actual halls and stations. The database prevents two people from occupying the same numbered slot for the same position, area and date. An employee receives at most one daily assignment in a roster; if split shifts or multiple simultaneous roles are later required, that policy must be explicitly designed rather than silently creating conflicting assignments.
+**Many employees can be assigned to the same work area on the same day.** For example, 3–4 employees can all be assigned to Mangal, Bar or Salat. There is no numbered slot or one-person limit for a work area. The database enforces one daily assignment per employee in a roster, but does not limit how many employees share a station.
 
-The manager can prepare a roster as a draft, publish it for staff to see, make later changes while it remains open, and close it when the day is finalized. Only an active owner/manager can create, publish, edit or close rosters and their assignments. Employees cannot choose, move, or approve their own daily positions. Every assignment create/update/delete is written to append-only history with the responsible manager and old/new values.
+The manager can prepare a roster as a draft, publish it for staff to see, change allocations while the roster remains open, and close it when the day is finalized. Only an active owner/manager can create, publish, edit or close rosters and assignments. Employees cannot choose or change their own daily work area. Every create/update/delete is recorded in append-only history with manager identity and old/new values.
 
-- `GET /api/v1/manager/daily-rosters/{work_date}` — owner/manager reads the roster and staff allocations for a date.
-- `PUT /api/v1/manager/daily-rosters/{work_date}` — owner/manager creates or updates the draft/published roster and its complete assignment list in one transaction. The server validates each employee, approved position profile, work area, numbered slot and tenant membership; never trusts a client-supplied manager ID.
-- `POST /api/v1/manager/daily-rosters/{work_date}/publish` — owner/manager publishes the roster.
-- `POST /api/v1/manager/daily-rosters/{work_date}/close` — owner/manager closes the finalized roster.
+- `GET /api/v1/manager/daily-rosters/{work_date}` — owner/manager reads the day's roster and allocations.
+- `PUT /api/v1/manager/daily-rosters/{work_date}` — owner/manager creates or updates the roster and complete assignment list transactionally. Server validates each employee, active job profile, work area and tenant membership.
+- `POST /api/v1/manager/daily-rosters/{work_date}/publish` — publishes the roster.
+- `POST /api/v1/manager/daily-rosters/{work_date}/close` — closes the finalized roster.
 - `GET /api/v1/me/daily-assignment` — employee sees only their own assignment for the restaurant-local date.
 
-The database foundation is `database/migrations/006_daily_manager_assignments.sql`. These HTTP handlers and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql`, `006_daily_manager_assignments.sql`, and `007_work_area_multi_staff.sql`. HTTP handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
 - `POST /api/v1/attendance/scan/resolve` — guard-authorized scanner submits a QR token and receives a short-lived challenge and intended action.
-- `POST /api/v1/attendance/scan/confirm` — trusted API verifies the employee PIN with Argon2id, then calls the atomic PostgreSQL scan function. Raw PINs and QR tokens are never logged or stored.
+- `POST /api/v1/attendance/scan/confirm` — trusted API verifies employee PIN with Argon2id, then calls the atomic PostgreSQL scan function. Raw PINs and QR tokens are never logged or stored.
 - `GET /api/v1/attendance/my` — employee's own attendance only.
 - `GET /api/v1/employees/{employee_id}/attendance` — owner/manager view within the active restaurant.
 - `POST /api/v1/attendance/{session_id}/reviews` — reports an exception; guard cannot change timestamps or pay rates.
@@ -81,19 +80,18 @@ The database foundation is `database/migrations/006_daily_manager_assignments.sq
 | View own attendance | Yes | Yes | Yes | Yes |
 | View restaurant attendance | Yes | Yes | Operational | No |
 | Operate QR scanner | System workflow | System workflow | Yes | No |
-| Manage daily rosters and floor assignments | Yes | Yes | No | No |
+| Manage work areas and daily rosters | Yes | Yes | No | No |
 | View own daily assignment | Yes | Yes | Yes | Yes |
 | Change hourly pay rate | Yes | No by default | No | No |
 | Report attendance exception | Yes | Yes | Yes | Yes |
 | View payroll summaries | Yes | Yes | No | Own only |
 
-Role permissions must be enforced server-side for every request. Hiding a button in the frontend is not authorization.
+Role permissions must be enforced server-side for every request.
 
 ## Security and audit invariants
 
 - QR tokens are random high-entropy secrets; store only SHA-256 digest. PINs/passwords use Argon2id.
 - Attendance timestamps are generated by server/database clock.
-- Attendance events and audit history are append-only.
-- Daily assignment changes are append-only historized with actor, timestamp, and old/new values.
+- Attendance events, audit history and daily assignment history are append-only.
 - All reads/writes are restaurant-scoped. Composite foreign keys do not replace API authorization.
 - Payroll must not include unapproved or incomplete sessions. Break pay, overtime, rounding and final payroll approval remain undecided.
