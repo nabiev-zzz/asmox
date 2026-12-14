@@ -11,6 +11,7 @@ RUN apt-get update \
        libdrogon-dev \
        libjsoncpp-dev \
        libssl-dev \
+       uuid-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
