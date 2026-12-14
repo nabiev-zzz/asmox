@@ -2,6 +2,8 @@
 
 ## Initial schema
 
+The initial migration has been applied successfully in the automated PostgreSQL 16 CI job. Smoke tests verify schema creation, duplicate open-session rejection, tenant-reference isolation, employee/session integrity, and append-only attendance events. See the [database workflow](../.github/workflows/database.yml).
+
 Apply `migrations/001_initial_schema.sql` to a new PostgreSQL 15+ database.
 
 The migration creates the initial ASMOX attendance and hourly-payroll data model:
