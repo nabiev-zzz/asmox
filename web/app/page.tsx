@@ -649,7 +649,7 @@ export default function HomePage() {
                 <button type="button" className={registerRole === "owner" ? "auth-tab active" : "auth-tab"} onClick={() => { setRegisterRole("owner"); setError(""); setNotice(""); }}>Owner</button>
                 <button type="button" className={registerRole === "employee" ? "auth-tab active" : "auth-tab"} onClick={() => { setRegisterRole("employee"); setError(""); setNotice(""); }}>Ishchi</button>
               </div>
-              {registerRole === "manager" ? (
+              {registerRole === "owner" ? (
                 <form onSubmit={handleOwnerRegistration}>
                   <h2>Owner akkauntini yarating</h2>
                   <p className="muted">Restoraningizni ASMOX tizimiga ulang va Owner kabinetini oching. Manager keyin Owner tomonidan tayinlanadi.</p>
