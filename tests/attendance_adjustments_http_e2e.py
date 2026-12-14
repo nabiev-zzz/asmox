@@ -222,12 +222,16 @@ def main():
             f"WHERE s.token_hash='{guard_hash}' AND s.revoked_at IS NULL "
             f"AND s.expires_at > clock_timestamp() AND u.is_active=true "
             f"AND rm.is_active=true AND r.is_active=true AND rm.role='guard'), "
-            f"issued AS MATERIALIZED (SELECT x.* FROM actor a CROSS JOIN LATERAL "
-            f"issue_attendance_scan_challenge(a.restaurant_id,a.membership_id,"
+            f"target AS MATERIALIZED (SELECT e.id AS employee_id,e.employee_code,e.full_name "
+            f"FROM actor a JOIN employee_credentials ec ON ec.restaurant_id=a.restaurant_id "
+            f"AND ec.credential_type='qr_token' AND ec.secret_hash='{qr_hash}' "
+            f"AND ec.revoked_at IS NULL AND (ec.expires_at IS NULL OR ec.expires_at>clock_timestamp()) "
+            f"JOIN employees e ON e.restaurant_id=ec.restaurant_id AND e.id=ec.employee_id "
+            f"AND e.employment_status='active'), "
+            f"issued AS MATERIALIZED (SELECT x.* FROM actor a CROSS JOIN target t "
+            f"CROSS JOIN LATERAL issue_attendance_scan_challenge(a.restaurant_id,a.membership_id,"
             f"'{qr_hash}'::char(64),a.token_hash,'{'f' * 64}'::char(64)) x) "
-            f"SELECT count(*) FROM issued i JOIN attendance_scan_challenges c "
-            f"ON c.id=i.challenge_id JOIN employees e "
-            f"ON e.restaurant_id=c.restaurant_id AND e.id=c.employee_id; ROLLBACK"
+            f"SELECT count(*) FROM issued i CROSS JOIN target t; ROLLBACK"
         )
         check("1" in api_query_result.splitlines(), "Exact QR resolve SQL returns the employee row")
 
