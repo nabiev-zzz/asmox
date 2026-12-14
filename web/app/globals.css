@@ -62,3 +62,18 @@
 .workplace-status{flex-shrink:0;padding:7px 10px;border-radius:999px;background:#1b3b33;color:#8cdbb9;font-size:9px;font-weight:800;letter-spacing:.08em}.employee-metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:16px}
 @media(max-width:700px){.employee-welcome{padding:18px 16px;border-radius:14px;align-items:flex-start}.employee-welcome p{font-size:11px}.position-chip{min-height:32px;padding:7px 10px;font-size:10px}.workplace-card{align-items:flex-start;flex-wrap:wrap;padding:17px;gap:12px;border-radius:14px}.workplace-icon{flex-basis:44px;width:44px;height:44px;font-size:23px;border-radius:12px}.workplace-main{flex:1 1 calc(100% - 58px)}.workplace-status{margin-left:56px}.employee-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.employee-metrics .metric-card{min-width:0}.employee-metrics .metric-card strong{font-size:clamp(18px,5vw,24px)}}
 @media(max-width:380px){.employee-welcome{flex-direction:column}.workplace-status{margin-left:0}.employee-metrics{grid-template-columns:1fr}}
+
+
+.employee-lifecycle{grid-column:1/-1}
+.employee-lifecycle-row{display:grid;grid-template-columns:42px minmax(140px,1fr) auto minmax(190px,auto);align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid #24343b}
+.employee-lifecycle-row:last-child{border-bottom:0}
+.employee-lifecycle-row .person-info{min-width:0}
+.employee-lifecycle-row .person-info small{display:block;margin-top:4px;color:#8fa3ab;font-size:11px}
+.employee-lifecycle-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.employee-lifecycle-actions button{white-space:nowrap}
+.employment-action-form{display:grid;gap:12px;margin-top:18px;padding:16px;border:1px solid #34514f;border-radius:14px;background:linear-gradient(145deg,#142a2a,#111c25)}
+.employment-action-form label{display:grid;gap:7px;color:#b6c8cb;font-size:12px;font-weight:650}
+.employment-action-form input,.employment-action-form select{width:100%;min-height:44px;padding:10px 12px;border:1px solid #344951;border-radius:10px;background:#0c151c;color:#e7f0f1;font:inherit}
+.employment-action-form .panel-head{margin-bottom:0}
+@media(max-width:760px){.employee-lifecycle-row{grid-template-columns:38px minmax(0,1fr) auto}.employee-lifecycle-actions{grid-column:2/-1;justify-content:flex-start}.employee-lifecycle-actions button{flex:1}}
+@media(max-width:420px){.employee-lifecycle-row{grid-template-columns:34px minmax(0,1fr)}.employee-lifecycle-row>.state-tag{grid-column:2}.employee-lifecycle-actions{grid-column:1/-1}.employee-lifecycle-actions button{font-size:11px;padding:9px}}
