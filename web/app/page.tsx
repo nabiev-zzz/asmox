@@ -44,7 +44,7 @@ function statusLabel(status: string) {
   return labels[status] || status || "—";
 }
 function roleLabel(role: string) {
-  return ({ owner: "Boshliq", manager: "Manager", guard: "Qorovul", employee: "Xodim" } as Record<string, string>)[role] || role;
+  return ({ owner: "Manager", manager: "Manager", guard: "Qorovul", employee: "Ishchi" } as Record<string, string>)[role] || role;
 }
 
 export default function HomePage() {
@@ -68,7 +68,9 @@ export default function HomePage() {
   const [myAssignment, setMyAssignment] = useState<AnyRecord>({});
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "owner" | "employee" | "invite">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "invite">("login");
+  const [registerRole, setRegisterRole] = useState<"manager" | "employee">("employee");
+  const [loginRole, setLoginRole] = useState<"manager" | "employee">("manager");
   const [publicRestaurants, setPublicRestaurants] = useState<{ restaurant_id: string; name: string; region?: string; district?: string; address?: string; category?: string; is_claimed?: boolean }[]>([]);
   const [restaurantSearch, setRestaurantSearch] = useState("");
   const [restaurantLoading, setRestaurantLoading] = useState(false);
@@ -207,6 +209,14 @@ export default function HomePage() {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
       const result = await api("auth/login", { method: "POST", body: JSON.stringify({ identifier: loginIdentifier.trim(), password: loginPassword }) });
+      const available = (result.memberships || []) as Membership[];
+      const acceptedRoles = loginRole === "manager" ? ["owner", "manager"] : ["employee"];
+      if (!available.some(item => acceptedRoles.includes(item.role))) {
+        await api("auth/logout", { method: "POST", body: "{}" }).catch(() => undefined);
+        throw new Error(loginRole === "manager"
+          ? "Bu akkaunt Manager profili emas. Ishchi bo‘lsangiz, Ishchi kirishini tanlang."
+          : "Bu akkaunt Ishchi profili emas. Manager bo‘lsangiz, Manager kirishini tanlang.");
+      }
       await finishLogin(result);
     } catch (e) { setError(e instanceof Error ? e.message : "Kirish amalga oshmadi."); }
     finally { setBusy(false); }
@@ -287,7 +297,7 @@ export default function HomePage() {
   }
 
   function openEmployeeSignup() {
-    setAuthMode("employee"); setError(""); setNotice("");
+    setAuthMode("register"); setRegisterRole("employee"); setError(""); setNotice("");
   }
 
   useEffect(() => {
@@ -299,7 +309,7 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (authMode !== "employee") return;
+    if (authMode !== "register" || registerRole !== "employee") return;
     let active = true;
     const timer = window.setTimeout(async () => {
       setRestaurantLoading(true);
@@ -323,7 +333,7 @@ export default function HomePage() {
       }
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [authMode, restaurantSearch]);
+  }, [authMode, registerRole, restaurantSearch]);
 
   async function handleEmployeeRegistration(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
@@ -539,26 +549,29 @@ export default function HomePage() {
       <section className="auth-form-wrap">
         <div className="auth-card">
           <div className="mobile-brand brand"><span className="brand-mark">A</span><span>ASMOX</span></div>
-          <span className="eyebrow">{authMode === "login" ? "XUSH KELIBSIZ" : authMode === "invite" ? "MAXSUS TAKLIFNOMA" : "RESTORAN EGASI"}</span>
+          <span className="eyebrow">{authMode === "login" ? "XUSH KELIBSIZ" : authMode === "invite" ? "MAXSUS TAKLIFNOMA" : "ASMOX AKKAUNTI"}</span>
           {authMode !== "invite" && <div className="auth-tabs">
             <button type="button" className={authMode === "login" ? "auth-tab active" : "auth-tab"} onClick={() => { setAuthMode("login"); setError(""); setNotice(""); }}>Kirish</button>
-            <button type="button" className={authMode === "owner" ? "auth-tab active" : "auth-tab"} onClick={() => { setAuthMode("owner"); setError(""); setNotice(""); }}>Owner</button>
-            <button type="button" className={authMode === "employee" ? "auth-tab active" : "auth-tab"} onClick={() => void openEmployeeSignup()}>Ishchi</button>
+            <button type="button" className={authMode === "register" ? "auth-tab active" : "auth-tab"} onClick={() => { setAuthMode("register"); setError(""); setNotice(""); }}>Ro‘yxatdan o‘tish</button>
           </div>}
           {authMode === "login" ? (
             <form onSubmit={handleLogin}>
-              <h2>Tizimga kirish</h2>
-              <p className="muted">Hisobingiz ma’lumotlarini kiriting.</p>
+              <h2>Akkauntga kirish</h2>
+              <p className="muted">Profilingizni tanlang va akkaunt ma’lumotlarini kiriting.</p>
+              <div className="auth-tabs role-tabs" aria-label="Kirish profili">
+                <button type="button" className={loginRole === "manager" ? "auth-tab active" : "auth-tab"} onClick={() => { setLoginRole("manager"); setError(""); }}>Manager</button>
+                <button type="button" className={loginRole === "employee" ? "auth-tab active" : "auth-tab"} onClick={() => { setLoginRole("employee"); setError(""); }}>Ishchi</button>
+              </div>
               <label>Telefon yoki email<input autoComplete="username" value={loginIdentifier} onChange={e => setLoginIdentifier(e.target.value)} placeholder="+998 90 123 45 67" required /></label>
               <label>Parol<input autoComplete="current-password" type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} placeholder="Parolingiz" required /></label>
               {error && <div className="alert error">{error}</div>}
               {notice && <div className="alert success">{notice}</div>}
-              <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : "Kirish"} <span>→</span></button>
+              <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : (loginRole === "manager" ? "Manager sifatida kirish" : "Ishchi sifatida kirish")} <span>→</span></button>
             </form>
           ) : authMode === "invite" ? (
             <form onSubmit={acceptRoleInvitation}>
               <h2>Taklifnomani qabul qilish</h2>
-              <p className="muted">Restoran egasi sizni alohida Manager yoki Qorovul profiliga taklif qildi. Profil turi taklifnomada belgilanadi.</p>
+              <p className="muted">Restoran rahbari sizni alohida Manager yoki Qorovul profiliga taklif qildi. Profil turi taklifnomada belgilanadi.</p>
               <label>Ism va familiya<input autoComplete="name" value={roleInviteAcceptance.full_name} onChange={e => setRoleInviteAcceptance({ ...roleInviteAcceptance, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
               <label>Yangi parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={roleInviteAcceptance.password} onChange={e => setRoleInviteAcceptance({ ...roleInviteAcceptance, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
               {error && <div className="alert error">{error}</div>}
@@ -566,37 +579,45 @@ export default function HomePage() {
               <button className="primary full" disabled={busy}>{busy ? "Faollashtirilmoqda…" : "Taklifnomani qabul qilish"} <span>→</span></button>
               <button type="button" className="secondary full" onClick={() => { setAuthMode("login"); setRoleInviteToken(""); setError(""); setNotice(""); }}>Kirish sahifasiga qaytish</button>
             </form>
-          ) : authMode === "owner" ? (
-            <form onSubmit={handleOwnerRegistration}>
-              <h2>Restoraningizni oching</h2>
-              <p className="muted">Restoran egasi uchun alohida hisob yarating.</p>
-              <label>Ism va familiya<input autoComplete="name" value={ownerForm.full_name} onChange={e => setOwnerForm({ ...ownerForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
-              <label>Restoran nomi<input value={ownerForm.restaurant_name} onChange={e => setOwnerForm({ ...ownerForm, restaurant_name: e.target.value })} placeholder="Masalan, Oqtepa" maxLength={160} required /></label>
-              <label>Telefon<input autoComplete="tel" type="tel" value={ownerForm.phone} onChange={e => setOwnerForm({ ...ownerForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
-              <label>Email<input autoComplete="email" type="email" value={ownerForm.email} onChange={e => setOwnerForm({ ...ownerForm, email: e.target.value })} placeholder="name@example.com" /></label>
-              <label>Parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={ownerForm.password} onChange={e => setOwnerForm({ ...ownerForm, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
-              <p className="muted small">Telefon yoki emaildan kamida bittasini kiriting.</p>
-              {error && <div className="alert error">{error}</div>}
-              {notice && <div className="alert success">{notice}</div>}
-              <button className="primary full" disabled={busy || (!ownerForm.phone.trim() && !ownerForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Restoran ochish"} <span>→</span></button>
-            </form>
           ) : (
-            <form onSubmit={handleEmployeeRegistration}>
-              <h2>Ishchi sifatida qo‘shiling</h2>
-              <p className="muted">Restoranni tanlang va shaxsiy kabinetingizni yarating.</p>
-              <label>Ism va familiya<input autoComplete="name" value={selfEmployeeForm.full_name} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
-              <label>Restoranni qidiring<input value={restaurantSearch} onChange={e => setRestaurantSearch(e.target.value)} placeholder="Restoran nomini yozing…" autoComplete="off" /></label>
-              <label>Restoran<select value={selfEmployeeForm.restaurant_id} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, restaurant_id: e.target.value })} required><option value="">Restoranni tanlang</option>{publicRestaurants.map(r => <option key={r.restaurant_id} value={r.restaurant_id}>{r.name}{r.district ? ` · ${r.district}` : r.region ? ` · ${r.region}` : ""}{!r.is_claimed ? " · Egasi tasdiqlanmagan" : ""}</option>)}</select></label>
-              <p className="muted small">{restaurantLoading ? "Qidirilmoqda…" : publicRestaurants.length ? `${publicRestaurants.length} ta natija topildi` : "Mos restoran topilmadi. Restoran nomini tekshiring."}</p>
-              <p className="muted small">Manba: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap ishtirokchilari</a>. Katalogdagi qamrov xarita ma’lumotlariga bog‘liq.</p>
-              <label>Telefon<input autoComplete="tel" type="tel" value={selfEmployeeForm.phone} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
-              <label>Email<input autoComplete="email" type="email" value={selfEmployeeForm.email} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, email: e.target.value })} placeholder="name@example.com" /></label>
-              <label>Parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={selfEmployeeForm.password} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
-              <p className="muted small">Telefon yoki emaildan kamida bittasini kiriting. Dastlab Runner lavozimi Manager tasdig‘iga yuboriladi.</p>
-              {error && <div className="alert error">{error}</div>}
-              {notice && <div className="alert success">{notice}</div>}
-              <button className="primary full" disabled={busy || publicRestaurants.length === 0 || !selfEmployeeForm.restaurant_id || (!selfEmployeeForm.phone.trim() && !selfEmployeeForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Ishchi bo‘lib ro‘yxatdan o‘tish"} <span>→</span></button>
-            </form>
+            <>
+              <div className="auth-tabs role-tabs" aria-label="Ro‘yxatdan o‘tish profili">
+                <button type="button" className={registerRole === "manager" ? "auth-tab active" : "auth-tab"} onClick={() => { setRegisterRole("manager"); setError(""); setNotice(""); }}>Manager</button>
+                <button type="button" className={registerRole === "employee" ? "auth-tab active" : "auth-tab"} onClick={() => { setRegisterRole("employee"); setError(""); setNotice(""); }}>Ishchi</button>
+              </div>
+              {registerRole === "manager" ? (
+                <form onSubmit={handleOwnerRegistration}>
+                  <h2>Manager akkauntini yarating</h2>
+                  <p className="muted">Restoraningizni ASMOX tizimiga ulang va Manager kabinetini oching.</p>
+                  <label>Ism va familiya<input autoComplete="name" value={ownerForm.full_name} onChange={e => setOwnerForm({ ...ownerForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
+                  <label>Restoran nomi<input value={ownerForm.restaurant_name} onChange={e => setOwnerForm({ ...ownerForm, restaurant_name: e.target.value })} placeholder="Masalan, Oqtepa" maxLength={160} required /></label>
+                  <label>Telefon<input autoComplete="tel" type="tel" value={ownerForm.phone} onChange={e => setOwnerForm({ ...ownerForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
+                  <label>Email<input autoComplete="email" type="email" value={ownerForm.email} onChange={e => setOwnerForm({ ...ownerForm, email: e.target.value })} placeholder="name@example.com" /></label>
+                  <label>Parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={ownerForm.password} onChange={e => setOwnerForm({ ...ownerForm, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
+                  <p className="muted small">Telefon yoki emaildan kamida bittasini kiriting.</p>
+                  {error && <div className="alert error">{error}</div>}
+                  {notice && <div className="alert success">{notice}</div>}
+                  <button className="primary full" disabled={busy || (!ownerForm.phone.trim() && !ownerForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Manager akkauntini yaratish"} <span>→</span></button>
+                </form>
+              ) : (
+                <form onSubmit={handleEmployeeRegistration}>
+                  <h2>Ishchi akkauntini yarating</h2>
+                  <p className="muted">Restoranni tanlang va shaxsiy kabinetingizni yarating.</p>
+                  <label>Ism va familiya<input autoComplete="name" value={selfEmployeeForm.full_name} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
+                  <label>Restoranni qidiring<input value={restaurantSearch} onChange={e => setRestaurantSearch(e.target.value)} placeholder="Restoran nomini yozing…" autoComplete="off" /></label>
+                  <label>Restoran<select value={selfEmployeeForm.restaurant_id} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, restaurant_id: e.target.value })} required><option value="">Restoranni tanlang</option>{publicRestaurants.map(r => <option key={r.restaurant_id} value={r.restaurant_id}>{r.name}{r.district ? ` · ${r.district}` : r.region ? ` · ${r.region}` : ""}{!r.is_claimed ? " · Egasi tasdiqlanmagan" : ""}</option>)}</select></label>
+                  <p className="muted small">{restaurantLoading ? "Qidirilmoqda…" : publicRestaurants.length ? `${publicRestaurants.length} ta natija topildi` : "Mos restoran topilmadi. Restoran nomini tekshiring."}</p>
+                  <p className="muted small">Manba: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap ishtirokchilari</a>. Katalogdagi qamrov xarita ma’lumotlariga bog‘liq.</p>
+                  <label>Telefon<input autoComplete="tel" type="tel" value={selfEmployeeForm.phone} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
+                  <label>Email<input autoComplete="email" type="email" value={selfEmployeeForm.email} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, email: e.target.value })} placeholder="name@example.com" /></label>
+                  <label>Parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={selfEmployeeForm.password} onChange={e => setSelfEmployeeForm({ ...selfEmployeeForm, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
+                  <p className="muted small">Telefon yoki emaildan kamida bittasini kiriting. Dastlab Runner lavozimi Manager tasdig‘iga yuboriladi.</p>
+                  {error && <div className="alert error">{error}</div>}
+                  {notice && <div className="alert success">{notice}</div>}
+                  <button className="primary full" disabled={busy || publicRestaurants.length === 0 || !selfEmployeeForm.restaurant_id || (!selfEmployeeForm.phone.trim() && !selfEmployeeForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Ishchi bo‘lib ro‘yxatdan o‘tish"} <span>→</span></button>
+                </form>
+              )}
+            </>
           )}
           <div className="secure-note"><span>◈</span> Himoyalangan sessiya · ASMOX</div>
         </div>
@@ -620,7 +641,7 @@ export default function HomePage() {
         <nav className="side-nav">
           {navItems.map(item => <button key={item.id} className={section === item.id ? "nav-item active" : "nav-item"} onClick={() => { setSection(item.id); setError(""); }}><span className="nav-icon">{item.icon}</span>{item.label}{item.id === "approvals" && approvals.length > 0 && <i className="nav-count">{approvals.length}</i>}</button>)}
         </nav>
-        <div className="sidebar-bottom"><div className="support-card"><span className="support-icon">✳</span><b>ASMOX yordam</b><small>Operatsiyalar nazorati</small></div><div className="user-row"><div className="user-avatar">{displayName.slice(0,1).toUpperCase()}</div><div className="user-meta"><b>{displayName}</b><small>{roleLabel(role)}</small></div><button className="icon-button" title="Chiqish" onClick={logout}>↗</button></div></div>
+        <div className="sidebar-bottom"><div className="support-card"><span className="support-icon">✳</span><b>ASMOX yordam</b><small>Operatsiyalar nazorati</small></div><div className="user-row"><div className="user-avatar">{displayName.slice(0,1).toUpperCase()}</div><div className="user-meta"><b>{displayName}</b><small>{roleLabel(role)}</small></div><button type="button" className="logout-button" title="Akkauntdan chiqish" onClick={logout} disabled={busy}><span>↪</span> Akkauntdan chiqish</button></div></div>
       </aside>
 
       <section className="main-area">
