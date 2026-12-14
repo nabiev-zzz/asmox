@@ -1,6 +1,11 @@
 name: Refresh Uzbekistan restaurant directory
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build_restaurant_directory.py'
+      - '.github/workflows/restaurant-directory.yml'
   workflow_dispatch:
   schedule:
     - cron: "20 3 * * 1"
