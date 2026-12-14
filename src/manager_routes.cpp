@@ -913,7 +913,15 @@ void register_manager_routes() {
             get_daily_roster(request, std::move(callback));
         }, {drogon::Get});
 
-    drogon::app().registerHandler("/api/v1/me/daily-status",\n        [](const drogon::HttpRequestPtr &request, Callback &&callback) {\n            get_my_daily_status(request, std::move(callback));\n        }, {drogon::Get});\n    drogon::app().registerHandler("/api/v1/me/daily-assignment",\n        [](const drogon::HttpRequestPtr &request, Callback &&callback) {\n            get_my_daily_assignment(request, std::move(callback));\n        }, {drogon::Get});\n    drogon::app().registerHandler("/api/v1/manager/daily-status",
+    drogon::app().registerHandler("/api/v1/me/daily-status",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            get_my_daily_status(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/me/daily-assignment",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            get_my_daily_assignment(request, std::move(callback));
+        }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/manager/daily-status",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             set_daily_status(request, std::move(callback));
         }, {drogon::Put});
