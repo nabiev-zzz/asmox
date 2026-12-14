@@ -184,6 +184,27 @@ def main():
         )
         expect(status, 403, body, "Employee account cannot act as a shared QR scanner")
 
+        guard_hash = hashlib.sha256(GUARD_TOKEN.encode()).hexdigest()
+        qr_hash = hashlib.sha256(qr_token.encode()).hexdigest()
+        guard_actor_count = query_scalar(
+            f"SELECT count(*) FROM auth_sessions s "
+            f"JOIN users u ON u.id=s.user_id "
+            f"JOIN restaurant_memberships rm ON rm.id=s.membership_id "
+            f"AND rm.restaurant_id=s.restaurant_id "
+            f"JOIN restaurants r ON r.id=s.restaurant_id "
+            f"WHERE s.token_hash='{guard_hash}' AND s.revoked_at IS NULL "
+            f"AND s.expires_at > clock_timestamp() AND u.is_active "
+            f"AND rm.is_active AND r.is_active AND rm.role='guard'"
+        )
+        check(guard_actor_count == "1", "Guard session is active in the employee's restaurant")
+        qr_credential_count = query_scalar(
+            f"SELECT count(*) FROM employee_credentials "
+            f"WHERE restaurant_id='{RESTAURANT}' AND employee_id='{EMPLOYEE_ID}' "
+            f"AND credential_type='qr_token' AND secret_hash='{qr_hash}' "
+            f"AND revoked_at IS NULL"
+        )
+        check(qr_credential_count == "1", "Issued QR matches the active employee credential")
+
         status, body = request(
             "POST", "/api/v1/attendance/scan/resolve", GUARD_TOKEN,
             {"qr_token": qr_token}
