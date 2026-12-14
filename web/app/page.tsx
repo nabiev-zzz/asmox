@@ -66,6 +66,8 @@ export default function HomePage() {
   const [myAssignment, setMyAssignment] = useState<AnyRecord>({});
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "owner">("login");
+  const [ownerForm, setOwnerForm] = useState({ full_name: "", restaurant_name: "", phone: "", email: "", password: "" });
   const [employeeForm, setEmployeeForm] = useState({ employee_code: "", full_name: "", phone: "" });
   const [newInvitation, setNewInvitation] = useState<AnyRecord | null>(null);
   const [newArea, setNewArea] = useState({ code: "", name: "" });
@@ -179,6 +181,26 @@ export default function HomePage() {
       await finishLogin(result);
     } catch (e) { setError(e instanceof Error ? e.message : "Kirish amalga oshmadi."); }
     finally { setBusy(false); }
+  }
+
+  async function handleOwnerRegistration(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api("auth/register-owner", {
+        method: "POST",
+        body: JSON.stringify({
+          full_name: ownerForm.full_name.trim(),
+          restaurant_name: ownerForm.restaurant_name.trim(),
+          phone: ownerForm.phone.trim(),
+          email: ownerForm.email.trim(),
+          password: ownerForm.password
+        })
+      });
+      await finishLogin(result);
+      setNotice("Restoran ochildi. Egasi sifatida shaxsiy kabinetingizga xush kelibsiz.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Ro‘yxatdan o‘tish amalga oshmadi.");
+    } finally { setBusy(false); }
   }
 
   async function chooseRestaurant() {
@@ -312,18 +334,40 @@ export default function HomePage() {
         <div className="auth-foot">ONE PLATFORM. EVERY RESTAURANT.</div>
       </section>
       <section className="auth-form-wrap">
-        <form className="auth-card" onSubmit={handleLogin}>
+        <div className="auth-card">
           <div className="mobile-brand brand"><span className="brand-mark">A</span><span>ASMOX</span></div>
-          <span className="eyebrow">XUSH KELIBSIZ</span>
-          <h2>Tizimga kirish</h2>
-          <p className="muted">Hisobingiz ma’lumotlarini kiriting.</p>
-          <label>Telefon yoki email<input autoComplete="username" value={loginIdentifier} onChange={e => setLoginIdentifier(e.target.value)} placeholder="+998 90 123 45 67" required /></label>
-          <label>Parol<input autoComplete="current-password" type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} placeholder="Parolingiz" required /></label>
-          {error && <div className="alert error">{error}</div>}
-          {notice && <div className="alert success">{notice}</div>}
-          <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : "Kirish"} <span>→</span></button>
+          <span className="eyebrow">{authMode === "login" ? "XUSH KELIBSIZ" : "RESTORAN EGASI"}</span>
+          <div className="auth-tabs">
+            <button type="button" className={authMode === "login" ? "auth-tab active" : "auth-tab"} onClick={() => { setAuthMode("login"); setError(""); setNotice(""); }}>Tizimga kirish</button>
+            <button type="button" className={authMode === "owner" ? "auth-tab active" : "auth-tab"} onClick={() => { setAuthMode("owner"); setError(""); setNotice(""); }}>Restoran ochish</button>
+          </div>
+          {authMode === "login" ? (
+            <form onSubmit={handleLogin}>
+              <h2>Tizimga kirish</h2>
+              <p className="muted">Hisobingiz ma’lumotlarini kiriting.</p>
+              <label>Telefon yoki email<input autoComplete="username" value={loginIdentifier} onChange={e => setLoginIdentifier(e.target.value)} placeholder="+998 90 123 45 67" required /></label>
+              <label>Parol<input autoComplete="current-password" type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} placeholder="Parolingiz" required /></label>
+              {error && <div className="alert error">{error}</div>}
+              {notice && <div className="alert success">{notice}</div>}
+              <button className="primary full" disabled={busy}>{busy ? "Kirilmoqda…" : "Kirish"} <span>→</span></button>
+            </form>
+          ) : (
+            <form onSubmit={handleOwnerRegistration}>
+              <h2>Restoraningizni oching</h2>
+              <p className="muted">Restoran egasi uchun alohida hisob yarating.</p>
+              <label>Ism va familiya<input autoComplete="name" value={ownerForm.full_name} onChange={e => setOwnerForm({ ...ownerForm, full_name: e.target.value })} placeholder="Ism Familiya" minLength={2} maxLength={160} required /></label>
+              <label>Restoran nomi<input value={ownerForm.restaurant_name} onChange={e => setOwnerForm({ ...ownerForm, restaurant_name: e.target.value })} placeholder="Masalan, Oqtepa" maxLength={160} required /></label>
+              <label>Telefon<input autoComplete="tel" type="tel" value={ownerForm.phone} onChange={e => setOwnerForm({ ...ownerForm, phone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
+              <label>Email<input autoComplete="email" type="email" value={ownerForm.email} onChange={e => setOwnerForm({ ...ownerForm, email: e.target.value })} placeholder="name@example.com" /></label>
+              <label>Parol (kamida 12 belgi)<input autoComplete="new-password" type="password" value={ownerForm.password} onChange={e => setOwnerForm({ ...ownerForm, password: e.target.value })} minLength={12} maxLength={128} placeholder="Kuchli parol yarating" required /></label>
+              <p className="muted small">Telefon yoki emaildan kamida bittasini kiriting.</p>
+              {error && <div className="alert error">{error}</div>}
+              {notice && <div className="alert success">{notice}</div>}
+              <button className="primary full" disabled={busy || (!ownerForm.phone.trim() && !ownerForm.email.trim())}>{busy ? "Hisob yaratilmoqda…" : "Restoran ochish"} <span>→</span></button>
+            </form>
+          )}
           <div className="secure-note"><span>◈</span> Himoyalangan sessiya · ASMOX</div>
-        </form>
+        </div>
         {memberships.length > 1 && <div className="modal-backdrop"><div className="modal-card"><span className="eyebrow">RESTORAN TANLASH</span><h3>Ish joyini tanlang</h3><select value={pendingRestaurant} onChange={e => setPendingRestaurant(e.target.value)}>{memberships.map(m => <option key={m.restaurant_id} value={m.restaurant_id}>{m.restaurant_name} · {roleLabel(m.role)}</option>)}</select><button className="primary full" onClick={chooseRestaurant} disabled={busy}>Davom etish</button></div></div>}
       </section>
     </main>
