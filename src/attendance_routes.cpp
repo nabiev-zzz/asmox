@@ -118,6 +118,55 @@ void issue_employee_qr(const drogon::HttpRequestPtr &request,
         token_hash, employee_id, qr_hash);
 }
 
+void revoke_employee_qr(const drogon::HttpRequestPtr &request,
+                         Callback &&callback) {
+    std::string bearer;
+    if (!read_bearer(request, bearer)) {
+        error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+              "A valid Bearer session token is required.");
+        return;
+    }
+    const auto body = request->getJsonObject();
+    if (!body || !body->isObject() || !body->isMember("credential_id") ||
+        !(*body)["credential_id"].isString() ||
+        (*body)["credential_id"].asString().empty()) {
+        error(callback, drogon::k400BadRequest, "INVALID_REQUEST",
+              "credential_id is required.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(bearer);
+    const std::string credential_id = (*body)["credential_id"].asString();
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT revoke_employee_qr_credential("
+        "s.restaurant_id, rm.id, $2::uuid)::text AS credential_id "
+        "FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        " AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        "AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'guard'",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                error(*cb, drogon::k403Forbidden, "GUARD_ACCESS_REQUIRED",
+                      "An active guard session is required to revoke employee QR credentials.");
+                return;
+            }
+            Json::Value result;
+            result["credential_id"] = rows[0]["credential_id"].as<std::string>();
+            result["status"] = "revoked";
+            (*cb)(response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            error(*cb, drogon::k409Conflict, "QR_CREDENTIAL_NOT_REVOKED",
+                  "The QR credential is not active in this restaurant or could not be revoked.");
+        },
+        token_hash, credential_id);
+}
+
 void set_my_attendance_pin(const drogon::HttpRequestPtr &request,
                            Callback &&callback) {
     std::string bearer;
@@ -860,6 +909,11 @@ void register_attendance_routes() {
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             issue_employee_qr(request, std::move(callback));
         }, {drogon::Post});
+    drogon::app().registerHandler(
+        "/api/v1/guard/employee-qr/revoke",
+        [](const drogon::HttpRequestPtr &request, Callback &&callback) {
+            revoke_employee_qr(request, std::move(callback));
+        }, {drogon::Patch});
     drogon::app().registerHandler(
         "/api/v1/me/attendance-pin",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
