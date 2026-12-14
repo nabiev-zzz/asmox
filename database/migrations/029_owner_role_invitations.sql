@@ -7,7 +7,7 @@ CREATE TABLE restaurant_role_invitations (
     restaurant_id       uuid NOT NULL REFERENCES restaurants(id) ON DELETE RESTRICT,
     invited_by          uuid NOT NULL,
     phone               text NOT NULL
-                        CHECK (phone ~ '^[+]?[0-9]{7,19}),
+                        CHECK (phone ~ '^[+]?[0-9]{7,19}$'),
     role                text NOT NULL CHECK (role IN ('manager', 'guard')),
     token_hash          char(64) NOT NULL UNIQUE
                         CHECK (token_hash ~ '^[0-9a-f]{64}$'),
