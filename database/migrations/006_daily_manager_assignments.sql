@@ -112,6 +112,10 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+
     IF NEW.status IN ('published', 'closed') THEN
         SELECT role, is_active INTO v_role, v_active
           FROM restaurant_memberships
