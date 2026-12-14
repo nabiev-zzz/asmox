@@ -41,7 +41,14 @@ A work area is a station/location where work is performed, not a job title. Exam
 - 1-zal, 2-zal, 3-zal
 - other restaurant-defined halls or stations.
 
-The restaurant's owner/manager maintains its work-area catalog. Every restaurant-local work date has one daily roster. The manager independently chooses a daily work area only for employees whose approved job role is `waiter` or `runner`:
+The restaurant's owner/manager maintains its work-area catalog. Every restaurant-local work date has one daily roster.
+
+Work-area catalog endpoints (implemented):
+- `GET /api/v1/manager/work-areas` — lists active work areas. Add `?include_inactive=true` to include disabled entries.
+- `POST /api/v1/manager/work-areas` — accepts `{ "code": "third-hall", "name": "3-zal" }`; code is a stable lowercase identifier using letters, digits, hyphens or underscores.
+- `PATCH /api/v1/manager/work-areas` — accepts `{ "work_area_id": "uuid", "name": "3-zal (yangilangan)", "is_active": false }`; updates the display name and active state. Deactivation is soft; historical assignments remain. Work-area codes cannot be renamed.
+- All endpoints derive restaurant and manager identity from the session. A work area from another restaurant is never returned or updated. Only owner/manager sessions are accepted.
+ The manager independently chooses a daily work area only for employees whose approved job role is `waiter` or `runner`:
 - the employee's approved waiter/runner job-role profile;
 - the work area/station where that employee will work that day;
 - an optional operational note.
@@ -65,7 +72,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `011_grant_daily_status_function.sql`. Manager read/save/day-status/publish/close HTTP handlers are implemented; employee registration, protected attendance handlers and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `015_work_area_catalog_guards.sql`. Manager work-area catalog and daily roster read/save/day-status/publish/close HTTP handlers are implemented; employee registration, protected attendance handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
