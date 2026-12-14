@@ -46,6 +46,18 @@ int main() {
     expect(asmox::security::sha256_hex(first) != first,
            "persisted digest differs from the raw QR token");
 
+    const auto pin_hash = asmox::security::hash_pin("483921");
+    expect(pin_hash.starts_with("$argon2id$"),
+           "PIN is stored as an Argon2id encoded hash");
+    expect(asmox::security::verify_pin("483921", pin_hash),
+           "correct PIN verifies");
+    expect(!asmox::security::verify_pin("483920", pin_hash),
+           "incorrect PIN is rejected");
+    expect(!asmox::security::verify_pin("", pin_hash),
+           "empty PIN is rejected");
+    expect(asmox::security::hash_pin("483921") != pin_hash,
+           "same PIN receives a fresh salt and a different hash");
+
     if (failures != 0) {
         std::cerr << failures << " test(s) failed\n";
         return EXIT_FAILURE;
