@@ -75,7 +75,15 @@ int main() {
         return 1;
     }
 
-    unsigned short port = 8080;\n    try {\n        port = parsePort("PORT", 8080);\n    } catch (const std::exception &error) {\n        LOG_FATAL << "ASMOX server configuration error: " << error.what();\n        return 1;\n    }\n\n    asmox::http::register_auth_routes();
+    unsigned short port = 8080;
+    try {
+        port = parsePort("PORT", 8080);
+    } catch (const std::exception &error) {
+        LOG_FATAL << "ASMOX server configuration error: " << error.what();
+        return 1;
+    }
+
+    asmox::http::register_auth_routes();
     asmox::http::register_manager_routes();
     asmox::http::register_attendance_routes();
 
