@@ -913,9 +913,133 @@ void register_manager_routes() {
             get_daily_roster(request, std::move(callback));
         }, {drogon::Get});
 
-    drogon::app().registerHandler("/api/v1/manager/daily-status",
+    drogon::app().registerHandler("/api/v1/me/daily-status",\n        [](const drogon::HttpRequestPtr &request, Callback &&callback) {\n            get_my_daily_status(request, std::move(callback));\n        }, {drogon::Get});\n    drogon::app().registerHandler("/api/v1/me/daily-assignment",\n        [](const drogon::HttpRequestPtr &request, Callback &&callback) {\n            get_my_daily_assignment(request, std::move(callback));\n        }, {drogon::Get});\n    drogon::app().registerHandler("/api/v1/manager/daily-status",
         [](const drogon::HttpRequestPtr &request, Callback &&callback) {
             set_daily_status(request, std::move(callback));
         }, {drogon::Put});
 }
+
+void get_my_daily_status(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+                   "Xodim akkauntiga qayta kiring.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT (clock_timestamp() AT TIME ZONE r.timezone)::date::text AS work_date, "
+        "COALESCE(des.status, 'active') AS status, des.note, "
+        "COALESCE(dr.status, 'not_created') AS roster_status "
+        "FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        " AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "JOIN employees e ON e.restaurant_id = rm.restaurant_id "
+        " AND e.membership_id = rm.id "
+        "LEFT JOIN daily_rosters dr ON dr.restaurant_id = e.restaurant_id "
+        " AND dr.work_date = (clock_timestamp() AT TIME ZONE r.timezone)::date "
+        "LEFT JOIN daily_employee_statuses des ON des.restaurant_id = e.restaurant_id "
+        " AND des.employee_id = e.id AND des.roster_id = dr.id "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        "AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'employee' AND e.employment_status = 'active'",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*cb, drogon::k403Forbidden, "EMPLOYEE_ACCESS_REQUIRED",
+                           "Faol xodim profili topilmadi.");
+                return;
+            }
+            Json::Value result;
+            result["work_date"] = rows[0]["work_date"].as<std::string>();
+            result["status"] = rows[0]["status"].as<std::string>();
+            result["note"] = rows[0]["note"].isNull()
+                ? Json::Value(Json::nullValue)
+                : Json::Value(rows[0]["note"].as<std::string>());
+            result["roster_status"] = rows[0]["roster_status"].as<std::string>();
+            (*cb)(make_response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            send_error(*cb, drogon::k500InternalServerError, "DAILY_STATUS_UNAVAILABLE",
+                       "Bugungi ish holatini yuklab bo‘lmadi.");
+        },
+        token_hash);
+}
+
+void get_my_daily_assignment(const drogon::HttpRequestPtr &request, Callback &&callback) {
+    const auto bearer = auth::extract_bearer_token(request->getHeader("authorization"));
+    if (!bearer) {
+        send_error(callback, drogon::k401Unauthorized, "AUTHENTICATION_REQUIRED",
+                   "Xodim akkauntiga qayta kiring.");
+        return;
+    }
+    const std::string token_hash = security::sha256_hex(*bearer);
+    auto cb = std::make_shared<Callback>(std::move(callback));
+    drogon::app().getDbClient()->execSqlAsync(
+        "SELECT (clock_timestamp() AT TIME ZONE r.timezone)::date::text AS work_date, "
+        "COALESCE(des.status, 'active') AS day_status, "
+        "dpa.id::text AS assignment_id, dpa.position_code, "
+        "dpa.work_area_id::text AS work_area_id, rwa.display_name AS work_area_name, "
+        "dpa.assignment_note AS note, jp.display_name AS position_name "
+        "FROM auth_sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        " AND rm.restaurant_id = s.restaurant_id "
+        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "JOIN employees e ON e.restaurant_id = rm.restaurant_id "
+        " AND e.membership_id = rm.id "
+        "LEFT JOIN daily_rosters dr ON dr.restaurant_id = e.restaurant_id "
+        " AND dr.work_date = (clock_timestamp() AT TIME ZONE r.timezone)::date "
+        "LEFT JOIN daily_employee_statuses des ON des.restaurant_id = e.restaurant_id "
+        " AND des.employee_id = e.id AND des.roster_id = dr.id "
+        "LEFT JOIN daily_position_assignments dpa ON dpa.restaurant_id = e.restaurant_id "
+        " AND dpa.employee_id = e.id AND dpa.roster_id = dr.id "
+        "LEFT JOIN restaurant_work_areas rwa ON rwa.restaurant_id = dpa.restaurant_id "
+        " AND rwa.id = dpa.work_area_id "
+        "LEFT JOIN job_positions jp ON jp.code = dpa.position_code "
+        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        "AND rm.is_active = true AND r.is_active = true "
+        "AND rm.role = 'employee' AND e.employment_status = 'active'",
+        [cb](const drogon::orm::Result &rows) {
+            if (rows.empty()) {
+                send_error(*cb, drogon::k403Forbidden, "EMPLOYEE_ACCESS_REQUIRED",
+                           "Faol xodim profili topilmadi.");
+                return;
+            }
+            Json::Value result;
+            result["work_date"] = rows[0]["work_date"].as<std::string>();
+            result["day_status"] = rows[0]["day_status"].as<std::string>();
+            if (!rows[0]["assignment_id"].isNull()) {
+                result["assignment_id"] = rows[0]["assignment_id"].as<std::string>();
+                result["position_code"] = rows[0]["position_code"].as<std::string>();
+                result["position_name"] = rows[0]["position_name"].isNull()
+                    ? Json::Value(Json::nullValue)
+                    : Json::Value(rows[0]["position_name"].as<std::string>());
+                result["work_area_id"] = rows[0]["work_area_id"].as<std::string>();
+                result["work_area_name"] = rows[0]["work_area_name"].isNull()
+                    ? Json::Value(Json::nullValue)
+                    : Json::Value(rows[0]["work_area_name"].as<std::string>());
+                result["note"] = rows[0]["note"].isNull()
+                    ? Json::Value(Json::nullValue)
+                    : Json::Value(rows[0]["note"].as<std::string>());
+            } else {
+                result["assignment_id"] = Json::Value(Json::nullValue);
+                result["position_code"] = Json::Value(Json::nullValue);
+                result["work_area_id"] = Json::Value(Json::nullValue);
+                result["work_area_name"] = Json::Value(Json::nullValue);
+                result["note"] = Json::Value(Json::nullValue);
+            }
+            (*cb)(make_response(result, drogon::k200OK));
+        },
+        [cb](const std::exception_ptr &) {
+            send_error(*cb, drogon::k500InternalServerError, "DAILY_ASSIGNMENT_UNAVAILABLE",
+                       "Bugungi ish joyini yuklab bo‘lmadi.");
+        },
+        token_hash);
+}
+
 }
