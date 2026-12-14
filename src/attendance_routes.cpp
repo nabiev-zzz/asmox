@@ -786,22 +786,26 @@ void decide_manager_attendance_adjustment(const drogon::HttpRequestPtr &request,
     const std::string token_hash = security::sha256_hex(bearer);
     auto cb = std::make_shared<Callback>(std::move(callback));
     drogon::app().getDbClient()->execSqlAsync(
+        "WITH actor AS MATERIALIZED ("
+        " SELECT s.restaurant_id, s.membership_id "
+        " FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+        " JOIN restaurant_memberships rm ON rm.id = s.membership_id "
+        "  AND rm.restaurant_id = s.restaurant_id "
+        " JOIN restaurants r ON r.id = s.restaurant_id "
+        " WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
+        " AND s.expires_at > clock_timestamp() AND u.is_active = true "
+        " AND rm.is_active = true AND r.is_active = true "
+        " AND rm.role IN ('owner', 'manager')"
+        ") "
         "SELECT result.adjustment_id::text AS adjustment_id, "
         "result.resulting_status, result.decided_at::text AS decided_at, "
         "result.session_id::text AS session_id, a.clock_in_at::text AS applied_clock_in, "
         "a.clock_out_at::text AS applied_clock_out "
-        "FROM auth_sessions s JOIN users u ON u.id = s.user_id "
-        "JOIN restaurant_memberships rm ON rm.id = s.membership_id "
-        " AND rm.restaurant_id = s.restaurant_id "
-        "JOIN restaurants r ON r.id = s.restaurant_id "
+        "FROM actor s "
         "CROSS JOIN LATERAL decide_attendance_adjustment("
         "s.restaurant_id, s.membership_id, $2::uuid, $3::text, NULLIF($4, '')) result "
         "JOIN attendance_sessions a ON a.restaurant_id = s.restaurant_id "
-        " AND a.id = result.session_id "
-        "WHERE s.token_hash = $1 AND s.revoked_at IS NULL "
-        "AND s.expires_at > clock_timestamp() AND u.is_active = true "
-        "AND rm.is_active = true AND r.is_active = true "
-        "AND rm.role IN ('owner', 'manager')",
+        " AND a.id = result.session_id",
         [cb](const drogon::orm::Result &rows) {
             if (rows.empty()) {
                 error(*cb, drogon::k409Conflict, "ATTENDANCE_ADJUSTMENT_DECISION_CONFLICT",
