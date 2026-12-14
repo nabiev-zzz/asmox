@@ -303,6 +303,27 @@ def main():
         check({x["role"] for x in invite_list["members"]} >= {"manager", "guard"},
               "Owner sees active Manager and Guard profiles separately")
 
+        status, employee_invite = request(
+            "POST", "/api/v1/manager/employees", MANAGER_TOKEN,
+            {"employee_code": "E2E-INV-001", "full_name": "E2E Invited Employee", "phone": "+998991234580"}
+        )
+        expect(status, 201, employee_invite, "Manager can issue a separate employee invitation")
+        status, accepted_employee = request(
+            "POST", "/api/v1/auth/accept-employee-invitation",
+            payload={
+                "token": employee_invite["invitation"]["token"],
+                "password": "InvitedEmployeePassword123!"
+            }
+        )
+        expect(status, 201, accepted_employee, "Employee can accept a manager-issued invitation")
+        invited_employee_token = accepted_employee["access_token"]
+        check(accepted_employee["membership"]["role"] == "employee",
+              "Employee invitation always creates the Employee role")
+        status, invited_employee_me = request("GET", "/api/v1/me", invited_employee_token)
+        expect(status, 200, invited_employee_me, "Invited Employee receives an authenticated session")
+        check(invited_employee_me["membership"]["role"] == "employee",
+              "Invited Employee session resolves to Employee profile")
+
         status, body = request(
             "POST", "/api/v1/auth/register-employee",
             payload={
