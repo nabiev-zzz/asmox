@@ -1,0 +1,72 @@
+name: Refresh Uzbekistan restaurant directory
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 3 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: restaurant-directory-refresh
+  cancel-in-progress: false
+
+jobs:
+  build-directory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install Osmium
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes osmium-tool
+
+      - name: Download current Uzbekistan OpenStreetMap extract
+        run: |
+          curl --fail --location --retry 4 --retry-delay 3 \
+            https://download.geofabrik.de/asia/uzbekistan-latest.osm.pbf \
+            --output /tmp/uzbekistan-latest.osm.pbf
+
+      - name: Extract restaurant and dining venues
+        run: |
+          osmium tags-filter /tmp/uzbekistan-latest.osm.pbf \
+            nwr/amenity=restaurant \
+            nwr/amenity=fast_food \
+            nwr/amenity=cafe \
+            nwr/amenity=food_court \
+            --output /tmp/uzbekistan-dining.osm.pbf --overwrite
+          osmium export /tmp/uzbekistan-dining.osm.pbf \
+            --output-format=geojsonseq --attributes=type,id \
+            --add-unique-id=type_id \
+            --output /tmp/uzbekistan-dining.geojsonseq --overwrite
+
+      - name: Build searchable JSON seed
+        run: |
+          python3 scripts/build_restaurant_directory.py \
+            /tmp/uzbekistan-dining.geojsonseq \
+            database/seeds/restaurant_directory.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("database/seeds/restaurant_directory.json").read_text(encoding="utf-8"))
+          print(f"Validated {len(data)} directory records.")
+          assert data and all(item.get("source_id") and item.get("name") for item in data)
+          PY
+
+      - name: Commit updated directory snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add database/seeds/restaurant_directory.json
+          if git diff --cached --quiet; then
+            echo "Directory snapshot is unchanged."
+          else
+            git commit -m "data: refresh Uzbekistan restaurant directory"
+            git push origin HEAD:main
+          fi
