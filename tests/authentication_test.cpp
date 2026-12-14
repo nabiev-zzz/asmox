@@ -8,7 +8,7 @@ namespace {
 
 void expect(bool condition, const char *message) {
     if (!condition) {
-        std::cerr << "FAIL: " << message << '\\n';
+        std::cerr << "FAIL: " << message << '\n';
         std::exit(1);
     }
 }
@@ -40,6 +40,6 @@ int main() {
     expect(!asmox::auth::extract_bearer_token("Bearer " + token + " "),
            "trailing whitespace is rejected");
 
-    std::cout << "Authentication parsing tests passed\\n";
+    std::cout << "Authentication parsing tests passed\n";
     return 0;
 }
