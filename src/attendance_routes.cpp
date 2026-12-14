@@ -315,9 +315,9 @@ void confirm_attendance_scan(const drogon::HttpRequestPtr &request,
             if (!security::verify_pin(pin, pin_hash)) {
                 auto failure_cb = std::make_shared<Callback>(*cb);
                 drogon::app().getDbClient()->execSqlAsync(
-                    "SELECT record_employee_pin_failure($1::uuid, $2::uuid) AS attempts, "
-                    "record_scan_challenge_pin_failure($1::uuid, $3::char(64), "
-                    "$4::char(64)) AS challenge_attempts",
+                    "SELECT f.attempts, record_scan_challenge_pin_failure("
+                    "$1::uuid, $3::char(64), $4::char(64)) AS challenge_attempts "
+                    "FROM record_employee_pin_failure($1::uuid, $2::uuid) f",
                     [failure_cb](const drogon::orm::Result &) {
                         error(*failure_cb, drogon::k401Unauthorized, "EMPLOYEE_PIN_INVALID",
                               "The employee PIN is incorrect.");
