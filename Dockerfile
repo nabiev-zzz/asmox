@@ -11,6 +11,11 @@ RUN apt-get update \
        libdrogon-dev \
        libjsoncpp-dev \
        libssl-dev \
+       zlib1g-dev \
+       libmariadb-dev \
+       libbrotli-dev \
+       libhiredis-dev \
+       libyaml-cpp-dev \
        uuid-dev \
     && rm -rf /var/lib/apt/lists/*
 
