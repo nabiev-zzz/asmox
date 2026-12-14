@@ -16,8 +16,12 @@ CREATE TABLE restaurant_work_areas (
     is_active       boolean NOT NULL DEFAULT true,
     sort_order      smallint NOT NULL DEFAULT 0,
     created_by      uuid NOT NULL,
+    updated_by      uuid NOT NULL,
     created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (restaurant_id, created_by)
+        REFERENCES restaurant_memberships(restaurant_id, id) ON DELETE RESTRICT,
+    FOREIGN KEY (restaurant_id, updated_by)
         REFERENCES restaurant_memberships(restaurant_id, id) ON DELETE RESTRICT,
     UNIQUE (restaurant_id, id),
     UNIQUE (restaurant_id, code),
@@ -34,10 +38,10 @@ DECLARE
 BEGIN
     IF TG_OP = 'DELETE' THEN
         v_restaurant_id := OLD.restaurant_id;
-        v_actor_id := OLD.created_by;
+        v_actor_id := OLD.updated_by;
     ELSE
         v_restaurant_id := NEW.restaurant_id;
-        v_actor_id := NEW.created_by;
+        v_actor_id := NEW.updated_by;
     END IF;
 
     SELECT role, is_active INTO v_role, v_active
