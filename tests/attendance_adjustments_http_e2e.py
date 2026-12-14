@@ -140,8 +140,6 @@ def main():
     process = subprocess.Popen(
         ["./build/asmox-api"],
         env=os.environ.copy(),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.STDOUT,
     )
     try:
         ready = False
