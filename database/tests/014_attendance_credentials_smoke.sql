@@ -12,6 +12,7 @@ DECLARE
     v_qr_two uuid;
     v_pin_one uuid;
     v_pin_two uuid;
+    v_challenge_id uuid;
     v_attempt smallint;
     v_lock timestamptz;
     i integer;
@@ -33,6 +34,25 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM employee_credentials WHERE id = v_qr_two AND revoked_at IS NULL) THEN
         RAISE EXCEPTION 'New QR credential is not active';
+    END IF;
+
+    SELECT challenge_id INTO v_challenge_id
+      FROM issue_attendance_scan_challenge(
+        v_restaurant, v_owner_membership, repeat('8',64),
+        repeat('d',64), repeat('c',64)
+      );
+
+    FOR i IN 1..5 LOOP
+        PERFORM record_scan_challenge_pin_failure(
+            v_restaurant, repeat('c',64), repeat('d',64)
+        );
+    END LOOP;
+    IF NOT EXISTS (
+        SELECT 1 FROM attendance_scan_challenges
+         WHERE id = v_challenge_id AND pin_attempts = 5
+           AND locked_at IS NOT NULL AND consumed_at IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'Scan challenge was not consumed after five invalid PIN attempts';
     END IF;
 
     v_pin_one := set_employee_attendance_pin(v_restaurant, v_employee_membership, '$argon2id$test-hash-one-long-enough');
