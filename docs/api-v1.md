@@ -1,6 +1,6 @@
 # ASMOX API v1 — Attendance, Authentication and Daily Operations
 
-Status: authentication, employee onboarding, job-profile approval, work-area and daily roster APIs, QR/PIN attendance, manager attendance decisions, and employee attendance correction requests with manager review are implemented. Attendance history/review APIs and manager/employee screens are not implemented yet.
+Status: authentication, employee onboarding, job-profile approval, work-area and daily roster APIs, QR/PIN attendance, manager attendance decisions, and employee attendance correction requests with manager review are implemented. Database CI also starts the HTTP server and exercises attendance correction endpoints against PostgreSQL. Attendance history/review APIs and manager/employee screens are not implemented yet.
 
 ## API rules
 
