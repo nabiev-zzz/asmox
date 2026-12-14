@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import EmployeeQrScanner from "./EmployeeQrScanner";
 
 type AnyRecord = Record<string, any>;
 type Membership = { membership_id: string; restaurant_id: string; role: string; restaurant_name: string };
@@ -80,9 +82,10 @@ export default function HomePage() {
   const [roleInviteToken, setRoleInviteToken] = useState("");
   const [roleInviteAcceptance, setRoleInviteAcceptance] = useState({ full_name: "", password: "" });
   const [newArea, setNewArea] = useState({ code: "", name: "" });
-  const [guardEmployeeId, setGuardEmployeeId] = useState("");
-  const [qrCredential, setQrCredential] = useState<AnyRecord | null>(null);
-  const [revokeId, setRevokeId] = useState("");
+  const [guardQr, setGuardQr] = useState<AnyRecord | null>(null);
+  const [guardAttendance, setGuardAttendance] = useState<AnyRecord>({ employees: [], arrived_count: 0, working_count: 0, left_count: 0 });
+  const [guardReports, setGuardReports] = useState<AnyRecord[]>([]);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
 
   const role = me?.membership?.role || "";
@@ -438,22 +441,78 @@ export default function HomePage() {
     finally { setBusy(false); }
   }
 
-  async function issueQr(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setQrCredential(null);
+  const refreshGuardQr = useCallback(async () => {
     try {
-      const result = await api("guard/employee-qr", { method: "POST", body: JSON.stringify({ employee_id: guardEmployeeId.trim() }) });
-      setQrCredential(result); setRevokeId(result.credential_id); setNotice("QR token yaratildi. U faqat bir marta ko‘rsatiladi.");
-    } catch (e) { setError(e instanceof Error ? e.message : "QR yaratilmadi."); }
-    finally { setBusy(false); }
-  }
+      const result = await api("guard/attendance-qr", { method: "POST", body: "{}" });
+      setGuardQr(result);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Qorovul QR-kodi chiqarilmadi.");
+    }
+  }, []);
 
-  async function revokeQr(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
+  const loadGuardAttendance = useCallback(async () => {
     try {
-      await api("guard/employee-qr/revoke", { method: "PATCH", body: JSON.stringify({ credential_id: revokeId.trim() }) });
-      setQrCredential(null); setNotice("QR-kod bekor qilindi.");
-    } catch (e) { setError(e instanceof Error ? e.message : "QR bekor qilinmadi."); }
-    finally { setBusy(false); }
+      const result = await api(`guard/attendance?work_date=${todayLocal()}`);
+      setGuardAttendance(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Davomat ro‘yxatini yuklab bo‘lmadi.");
+    }
+  }, []);
+
+  const loadGuardReports = useCallback(async () => {
+    try {
+      const result = await api("guard/daily-reports");
+      setGuardReports(result.reports || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Hisobotlar arxivini yuklab bo‘lmadi.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isGuard || section !== "qr") return;
+    void refreshGuardQr();
+    void loadGuardAttendance();
+    void loadGuardReports();
+    const qrTimer = window.setInterval(() => { void refreshGuardQr(); }, 40000);
+    const attendanceTimer = window.setInterval(() => { void loadGuardAttendance(); }, 10000);
+    return () => {
+      window.clearInterval(qrTimer);
+      window.clearInterval(attendanceTimer);
+    };
+  }, [isGuard, section, refreshGuardQr, loadGuardAttendance, loadGuardReports]);
+
+  const handleEmployeeQrScan = useCallback(async (qrToken: string) => {
+    setBusy(true); setError("");
+    try {
+      const result = await api("me/attendance-scan", {
+        method: "POST",
+        body: JSON.stringify({ qr_token: qrToken })
+      });
+      setScannerOpen(false);
+      setNotice(`${result.message} Vaqt: ${formatTime(result.recorded_at)}.`);
+      const history = await api("attendance/my");
+      setMyAttendance(history.attendance || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Davomat QR-kodi qabul qilinmadi.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const handleScannerError = useCallback((message: string) => setError(message), []);
+
+  async function closeGuardDailyReport() {
+    setBusy(true); setError("");
+    try {
+      const result = await api("guard/daily-reports/close", { method: "POST", body: JSON.stringify({}) });
+      await loadGuardReports();
+      setNotice(`Kunlik hisobot bulut arxiviga saqlandi: ${result.work_date}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Kunlik hisobot arxivlanmadi.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (loading) return <div className="screen-center"><div className="loader" /><span>ASMOX yuklanmoqda…</span></div>;
@@ -615,9 +674,39 @@ export default function HomePage() {
 
           {isManager && section === "areas" && <div className="content-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">RESTORAN TUZILMASI</span><h3>Ish joylari</h3></div></div><div className="area-grid">{areas.map((area:AnyRecord)=><div className="area-card" key={area.id}><span>⌘</span><b>{area.name}</b><small>{area.code}</small></div>)}{areas.length===0&&<Empty text="Ish joylari hali kiritilmagan."/>}</div></section><section className="panel"><div className="panel-head"><div><span className="eyebrow">YANGI JOY</span><h3>Ish joyi qo‘shish</h3></div></div><form className="stack-form" onSubmit={createWorkArea}><label>Texnik kodi<input value={newArea.code} onChange={e=>setNewArea({...newArea,code:e.target.value.toLowerCase().replace(/\s/g,"-")})} placeholder="third-hall" required /></label><label>Ko‘rinadigan nom<input value={newArea.name} onChange={e=>setNewArea({...newArea,name:e.target.value})} placeholder="3-zal" required /></label><button className="primary" disabled={busy}>Ish joyini saqlash <span>→</span></button></form></section></div>}
 
-          {isGuard && section === "qr" && <div className="content-grid"><section className="panel"><div className="panel-head"><div><span className="eyebrow">QOROVUL VAKOLATI</span><h3>Xodim QR-kodini yaratish</h3></div><span className="role-lock">GUARD ONLY</span></div><p className="muted">Xodimning tizimdagi ID raqamini kiriting. Yangi QR berilganda avvalgi faol QR avtomatik bekor qilinadi.</p><form className="stack-form" onSubmit={issueQr}><label>Xodim ID<input value={guardEmployeeId} onChange={e=>setGuardEmployeeId(e.target.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required /></label><button className="primary" disabled={busy}>QR yaratish <span>→</span></button></form>{qrCredential&&<div className="qr-result"><b>Yangi QR token</b><small>Token faqat hozir ko‘rsatiladi. Xavfsiz saqlang.</small><code>{qrCredential.qr_token}</code><span>Credential ID: {qrCredential.credential_id}</span></div>}</section><section className="panel"><div className="panel-head"><div><span className="eyebrow">XAVFSIZLIK</span><h3>QR-kodni bekor qilish</h3></div></div><form className="stack-form" onSubmit={revokeQr}><label>Credential ID<input value={revokeId} onChange={e=>setRevokeId(e.target.value)} placeholder="QR credential UUID" required /></label><button className="danger-button" disabled={busy}>QR-kodni bekor qilish</button></form><div className="panel-note">Manager va boshliq QR yaratish, yangilash, bekor qilish yoki skanerlash vakolatiga ega emas.</div></section></div>}
+          {isGuard && section === "qr" && <div className="content-grid">
+            <section className="panel guard-qr-panel">
+              <div className="panel-head"><div><span className="eyebrow">QOROVUL DAVOMAT NUQTASI</span><h3>Xodimlar skanerlaydigan QR</h3></div><span className="role-lock">GUARD ONLY</span></div>
+              <p className="muted">Xodimlar shu ekrandagi QR-kodni o‘z telefonidan skanerlaydi. Kod har 40 soniyada yangilanadi va 60 soniyadan keyin eskiradi.</p>
+              {guardQr?.qr_token ? <div className="guard-qr-code"><QRCodeSVG value={guardQr.qr_token} size={260} level="H" includeMargin /><small>Amal qilish muddati: {formatTime(guardQr.expires_at)}</small></div> : <div className="qr-placeholder">QR-kod tayyorlanmoqda…</div>}
+              <button className="secondary" disabled={busy} onClick={() => void refreshGuardQr()}>QR-kodni yangilash</button>
+              <div className="panel-note">Har bir xodim bir QR sessiyasidan faqat bir marta foydalana oladi. QR tokenning o‘zi bazada saqlanmaydi — faqat xesh saqlanadi.</div>
+            </section>
+            <section className="panel">
+              <div className="panel-head"><div><span className="eyebrow">BUGUNGI DAVOMAT</span><h3>Xodimlar holati</h3></div><button className="secondary compact" onClick={() => void loadGuardAttendance()}>Yangilash</button></div>
+              <div className="metric-grid three">
+                <Metric label="Kelganlar" value={guardAttendance.arrived_count || 0} detail="Bugun kelgan" icon="✓" tone="teal" />
+                <Metric label="Hozir ishda" value={guardAttendance.working_count || 0} detail="Ketish qaydi yo‘q" icon="◷" />
+                <Metric label="Ketganlar" value={guardAttendance.left_count || 0} detail="Ketishi qayd etilgan" icon="↗" tone="blue" />
+              </div>
+              <div className="simple-list">{(guardAttendance.employees || []).map((person:AnyRecord)=><div className="simple-row" key={person.employee_id}><div className="person-avatar">{person.full_name?.slice(0,1) || "X"}</div><div className="person-info"><b>{person.full_name}</b><small>{person.employee_code} · {person.clock_in_at ? `Keldi ${formatTime(person.clock_in_at)}` : "Hali kelmagan"}{person.clock_out_at ? ` · Ketdi ${formatTime(person.clock_out_at)}` : ""}</small></div><span className={`state-tag ${person.status==="working"?"active":person.status==="left"?"pending":"off"}`}>{person.status==="working"?"Ishda":person.status==="left"?"Ketdi":"Kelmagan"}</span></div>)}{(guardAttendance.employees || []).length===0&&<Empty text="Bugun xodimlar ro‘yxati bo‘sh."/>}</div>
+            </section>
+            <section className="panel">
+              <div className="panel-head"><div><span className="eyebrow">BULUT ARXIVI</span><h3>Kunlik hisobotlar</h3></div><button className="primary compact" disabled={busy} onClick={() => void closeGuardDailyReport()}>Bugungi hisobotni yopish</button></div>
+              <p className="muted">Kun yakunida hisobotni yopish orqali davomat nusxasi o‘zgarmas holda bulut bazasiga saqlanadi. Managerga yuborilmaydi.</p>
+              <div className="simple-list">{guardReports.map((report:AnyRecord)=><div className="simple-row" key={report.report_id}><div className="person-avatar">▤</div><div className="person-info"><b>{report.work_date}</b><small>{report.employee_count} xodim · {report.clocked_in_count} kelgan · {report.clocked_out_count} ketgan</small></div><span className="state-tag active">Arxivlangan</span></div>)}{guardReports.length===0&&<Empty text="Hali arxivlangan hisobot yo‘q."/>}</div>
+            </section>
+          </div>}
 
-          {isEmployee && section === "my" && <><div className="metric-grid three"><Metric label="Bugungi holat" value={statusLabel(myDay.status || "—")} detail="Manager belgilagan kunlik status" icon="◷" /><Metric label="Ish joyi" value={myAssignment.work_area_name || "—"} detail="Faqat Runner / Ofitsiant uchun" icon="⌂" tone="teal" /><Metric label="Davomat yozuvlari" value={myAttendance.length} detail="Shaxsiy tarix" icon="▤" tone="blue" /></div><section className="panel"><div className="panel-head"><div><span className="eyebrow">SHAXSIY DAVOMAT</span><h3>Oxirgi ish sessiyalari</h3></div></div><AttendanceTable rows={myAttendance.map((x:AnyRecord)=>({...x,employee:{full_name:displayName}}))} /><div className="panel-note">Davomatni xodim o‘zi o‘zgartira olmaydi. Xato bo‘lsa, tuzatish so‘rovi yuboriladi.</div></section></>}
+          {isEmployee && section === "my" && <>
+            <div className="metric-grid three"><Metric label="Bugungi holat" value={statusLabel(myDay.status || "—")} detail="Manager belgilagan kunlik status" icon="◷" /><Metric label="Ish joyi" value={myAssignment.work_area_name || "—"} detail="Faqat Runner / Ofitsiant uchun" icon="⌂" tone="teal" /><Metric label="Davomat yozuvlari" value={myAttendance.length} detail="Shaxsiy tarix" icon="▤" tone="blue" /></div>
+            <section className="panel">
+              <div className="panel-head"><div><span className="eyebrow">KELISH / KETISH</span><h3>Davomat QR-kodini skanerlash</h3></div><span className="role-lock">EMPLOYEE</span></div>
+              <p className="muted">Qorovul ekranidagi QR-kodni skanerlang. Tizim bugungi holatingizga qarab kelish yoki ketish vaqtini avtomatik qayd etadi.</p>
+              {!scannerOpen ? <button className="primary" disabled={busy} onClick={() => { setError(""); setScannerOpen(true); }}>Kamerani ochish <span>→</span></button> : <div className="scanner-shell"><EmployeeQrScanner onScan={handleEmployeeQrScan} onError={handleScannerError} /><button className="secondary" disabled={busy} onClick={() => setScannerOpen(false)}>Skanerni yopish</button></div>}
+            </section>
+            <section className="panel"><div className="panel-head"><div><span className="eyebrow">SHAXSIY DAVOMAT</span><h3>Oxirgi ish sessiyalari</h3></div></div><AttendanceTable rows={myAttendance.map((x:AnyRecord)=>({...x,employee:{full_name:displayName}}))} /><div className="panel-note">Davomatni xodim o‘zi o‘zgartira olmaydi. Xato bo‘lsa, Managerga murojaat qiling.</div></section>
+          </>}
           <footer className="page-footer"><span>ASMOX · Restaurant Operations</span><span>Secure workspace · v0.1</span></footer>
         </div>
       </section>
