@@ -1,6 +1,6 @@
 # ASMOX API v1 — Attendance, Authentication and Daily Operations
 
-Status: authentication HTTP endpoints and manager daily roster read/day-status handlers are implemented. Roster write/publish/close, employee registration, and protected attendance handlers are not implemented yet.
+Status: authentication HTTP endpoints, manager daily roster read, day-status, publish and close handlers are implemented. Transactional roster creation/assignment writes, employee registration, and protected attendance handlers are not implemented yet.
 
 ## API rules
 
@@ -58,14 +58,14 @@ For every employee and restaurant-local date, the manager can set a day status o
 
 - `GET /api/v1/manager/daily-roster?work_date=YYYY-MM-DD` — implemented; returns roster state, active employees, approved job profiles, daily OFF/ACTIVE state, assignments and active work areas for the selected restaurant.
 - `PUT /api/v1/manager/daily-rosters/{work_date}` — owner/manager creates or updates the roster and complete assignment list transactionally. Server validates each employee, active job profile, work area and tenant membership.
-- `POST /api/v1/manager/daily-rosters/{work_date}/publish` — publishes the roster.
-- `POST /api/v1/manager/daily-rosters/{work_date}/close` — closes the finalized roster.
+- `POST /api/v1/manager/daily-roster/publish?work_date=YYYY-MM-DD` — implemented; publishes an existing draft roster using the authenticated manager membership.
+- `POST /api/v1/manager/daily-roster/close?work_date=YYYY-MM-DD` — implemented; closes an existing published roster. Invalid state transitions are rejected.
 - `GET /api/v1/me/daily-assignment` — employee sees only their own runner/waiter assignment for the restaurant-local date.
 - `PUT /api/v1/manager/daily-status` — implemented; accepts `{ "work_date": "YYYY-MM-DD", "employee_id": "uuid", "status": "active|off", "note": "optional" }`. Restaurant and manager membership are derived from the bearer session. The database validates manager authority, employee, roster state and preserves immutable history.
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `011_grant_daily_status_function.sql`. Manager read/day-status HTTP handlers are implemented; remaining roster mutations and manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `011_grant_daily_status_function.sql`. Manager read/day-status/publish/close HTTP handlers are implemented; transactional roster creation and assignment writes plus manager/employee screens are not implemented yet.
 
 ## Attendance
 
