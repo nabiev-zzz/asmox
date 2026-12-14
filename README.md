@@ -24,13 +24,17 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Repository status
 
-The repository contains the C++ backend scaffold, PostgreSQL schema, one-time scan-challenge workflow, revocable opaque authentication-session schema, manager-controlled daily roster and work-area rules, per-day employee `ACTIVE`/`OFF` status with append-only history, and credential security primitives. PostgreSQL 16 CI validates the schema, atomic attendance workflow, and authentication sessions. C++ CI compiles and tests attendance state rules, cryptographically random QR/session token generation, SHA-256 token digests, and Argon2id password/PIN hashing and verification.
+The repository now includes the C++20/Drogon backend, PostgreSQL schema and migrations, opaque bearer-session authentication, manager-controlled daily roster and work-area rules, per-day employee `ACTIVE`/`OFF` status with append-only history, QR/PIN attendance, manager attendance decisions, and attendance correction requests with immutable audit history. PostgreSQL 16 CI applies every migration and runs schema/workflow tests. Attendance correction tests cover employee ownership, duplicate pending-request prevention, manager-only decisions, approval application, rejection non-application, immutable request history, and preservation of original QR events. C++ CI compiles the complete backend and runs attendance, authentication, and credential-security unit tests.
 
-The HTTP server now has:
-- `GET /health`: lightweight process liveness check.
-- `GET /ready`: asynchronous PostgreSQL connectivity check (`SELECT 1`); returns HTTP 200 when ready and HTTP 503 when the database is unavailable.
+The HTTP server provides:
+- `GET /health`: process liveness.
+- `GET /ready`: PostgreSQL connectivity check.
+- `POST /api/v1/auth/login`, `GET /api/v1/me`, `POST /api/v1/auth/select-restaurant`, and `POST /api/v1/auth/logout`: opaque bearer-session authentication.
+- `POST /api/v1/attendance/adjustments`: employee correction request.
+- `GET /api/v1/manager/attendance-adjustments`: manager correction queue.
+- `PATCH /api/v1/manager/attendance-adjustments/decision`: manager approval or rejection.
 
-Authentication HTTP endpoints now support password login, current-session inspection, restaurant membership selection, and logout/revocation using opaque bearer tokens and Argon2id password verification. A reusable authentication middleware for future protected business routes, employee registration, attendance endpoints, and payroll calculations are not implemented yet. Do not expose database access to clients.
+See [API v1 documentation](docs/api-v1.md) for request and response contracts. Do not expose database access to clients. Current CI validates database behavior and compiles the HTTP server; it does not yet run full HTTP end-to-end tests against a live server.
 
 ## Database configuration
 
