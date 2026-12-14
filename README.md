@@ -9,7 +9,7 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 - Employee profiles and job roles; restaurant work areas are separate from job titles. Manager daily work-area allocation is limited to runners and waiters.
 - Employee-selected job-role profiles require owner/manager approval. Manager sets each employee's day status to `ACTIVE` or `OFF`; returning from a rest day restores `ACTIVE` without deleting history.
 - Personal QR-based clock-in and clock-out, with server-recorded timestamps.
-- Guard attendance verification and exception reporting.
+- Guard-only QR lifecycle and attendance verification: only the guard can issue, rotate or operate employee QR credentials; managers and owners cannot interfere with QR management.
 - Hourly wage calculation from approved worked time.
 - Role-based access: owner, manager, guard, employee.
 - Audit trail for corrections and approvals.
@@ -24,7 +24,7 @@ ASMOX is a multi-tenant restaurant management platform. The first delivery focus
 
 ## Repository status
 
-The repository now includes the C++20/Drogon backend, PostgreSQL schema and migrations, opaque bearer-session authentication, manager-controlled daily roster and work-area rules, per-day employee `ACTIVE`/`OFF` status with append-only history, QR/PIN attendance, manager attendance decisions, and attendance correction requests with immutable audit history. PostgreSQL 16 CI applies every migration and runs schema/workflow tests. Attendance correction tests cover employee ownership, duplicate pending-request prevention, manager-only decisions, approval application, rejection non-application, immutable request history, and preservation of original QR events. C++ CI compiles the complete backend and runs attendance, authentication, and credential-security unit tests.
+The repository now includes the C++20/Drogon backend, PostgreSQL schema and migrations, opaque bearer-session authentication, manager-controlled daily roster and work-area rules, per-day employee `ACTIVE`/`OFF` status with append-only history, guard-only QR/PIN attendance, manager attendance decisions, and attendance correction requests with immutable audit history. PostgreSQL 16 CI applies every migration and runs schema/workflow tests. Attendance correction tests cover employee ownership, duplicate pending-request prevention, manager-only decisions, approval application, rejection non-application, immutable request history, and preservation of original QR events. C++ CI compiles the complete backend and runs attendance, authentication, and credential-security unit tests.
 
 The HTTP server provides:
 - `GET /health`: process liveness.
@@ -34,7 +34,7 @@ The HTTP server provides:
 - `GET /api/v1/manager/attendance-adjustments`: manager correction queue.
 - `PATCH /api/v1/manager/attendance-adjustments/decision`: manager approval or rejection.
 
-See [API v1 documentation](docs/api-v1.md) for request and response contracts. Do not expose database access to clients. Database CI applies all PostgreSQL migrations, runs database integrity tests, builds the Drogon API, starts it against PostgreSQL, and runs live HTTP end-to-end checks for employee QR issuance, PIN verification, clock-in/clock-out, single-use challenges, manager attendance approval, correction requests, tenant isolation, immutable audit events, and rejection behavior.
+See [API v1 documentation](docs/api-v1.md) for request and response contracts. Do not expose database access to clients. Database CI applies all PostgreSQL migrations, runs database integrity tests, builds the Drogon API, starts it against PostgreSQL, and runs live HTTP end-to-end checks for guard-only employee QR issuance, manager-denial checks, PIN verification, clock-in/clock-out, single-use challenges, manager attendance approval, correction requests, tenant isolation, immutable audit events, and rejection behavior.
 
 ## Database configuration
 
