@@ -1,6 +1,6 @@
 # ASMOX API v1 — Attendance, Authentication and Daily Operations
 
-Status: authentication HTTP endpoints, manager daily roster read, day-status, publish and close handlers are implemented. Transactional roster creation/assignment writes, employee registration, and protected attendance handlers are not implemented yet.
+Status: authentication HTTP endpoints and manager daily roster read, save, day-status, publish and close handlers are implemented. Employee registration and protected attendance handlers are not implemented yet.
 
 ## API rules
 
@@ -57,7 +57,7 @@ The manager can prepare a roster as a draft, publish it for staff to see, change
 For every employee and restaurant-local date, the manager can set a day status of `off` (DAM/OFF) or `active` (FAOLIYATDA/ACTIVE). This is separate from the employee's employment status: an OFF day does not pause or terminate employment and does not count as worked time. When the employee returns, the manager changes that date's status to `active`. Each change is preserved in append-only history; status records cannot be deleted. An employee marked OFF cannot receive a runner/waiter work-area assignment for that date.
 
 - `GET /api/v1/manager/daily-roster?work_date=YYYY-MM-DD` — implemented; returns roster state, active employees, approved job profiles, daily OFF/ACTIVE state, assignments and active work areas for the selected restaurant.
-- `PUT /api/v1/manager/daily-rosters/{work_date}` — owner/manager creates or updates the roster and complete assignment list transactionally. Server validates each employee, active job profile, work area and tenant membership.
+- `PUT /api/v1/manager/daily-roster` — implemented; accepts `{ "work_date": "YYYY-MM-DD", "assignments": [{ "employee_id": "uuid", "position_profile_id": "uuid", "position_code": "runner|waiter", "work_area_id": "uuid", "note": "optional" }] }`. The assignments array is the complete desired list; an empty array clears assignments. A single database function creates/locks the roster and replaces assignments atomically, validates the manager, approved profile, role, work area, OFF status and tenant, and preserves assignment history. Several employees may share one work area.
 - `POST /api/v1/manager/daily-roster/publish?work_date=YYYY-MM-DD` — implemented; publishes an existing draft roster using the authenticated manager membership.
 - `POST /api/v1/manager/daily-roster/close?work_date=YYYY-MM-DD` — implemented; closes an existing published roster. Invalid state transitions are rejected.
 - `GET /api/v1/me/daily-assignment` — employee sees only their own runner/waiter assignment for the restaurant-local date.
@@ -65,7 +65,7 @@ For every employee and restaurant-local date, the manager can set a day status o
 - `PUT /api/v1/manager/daily-rosters/{work_date}/employees/{employee_id}/status` — planned route shape; not yet implemented.
 - `GET /api/v1/me/daily-status` — employee sees only their own `ACTIVE`/`OFF` status for the restaurant-local date.
 
-Database foundation: migrations `005_employee_position_profiles.sql` through `011_grant_daily_status_function.sql`. Manager read/day-status/publish/close HTTP handlers are implemented; transactional roster creation and assignment writes plus manager/employee screens are not implemented yet.
+Database foundation: migrations `005_employee_position_profiles.sql` through `011_grant_daily_status_function.sql`. Manager read/save/day-status/publish/close HTTP handlers are implemented; employee registration, protected attendance handlers and manager/employee screens are not implemented yet.
 
 ## Attendance
 
