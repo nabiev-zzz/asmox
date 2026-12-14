@@ -43,13 +43,10 @@ BEGIN
     VALUES (v_restaurant_id, v_employee_membership_id, 'DAY-001', 'Daily Employee')
     RETURNING id INTO v_employee_id;
 
-    INSERT INTO employee_position_profiles(
-        restaurant_id, employee_id, position_code, status,
-        approved_by, approved_at
-    ) VALUES (
-        v_restaurant_id, v_employee_id, 'waiter', 'active',
-        v_manager_membership_id, clock_timestamp()
-    ) RETURNING id INTO v_profile_id;
+    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code)
+    VALUES (v_restaurant_id, v_employee_id, 'waiter') RETURNING id INTO v_profile_id;
+    UPDATE employee_position_profiles SET status = 'active', approved_by = v_manager_membership_id,
+        approved_at = clock_timestamp() WHERE id = v_profile_id;
 
     INSERT INTO users(email, display_name)
     VALUES ('daily-employee2@example.test', 'Daily Employee Two')
@@ -63,13 +60,10 @@ BEGIN
     VALUES (v_restaurant_id, v_employee2_membership_id, 'DAY-002', 'Daily Employee Two')
     RETURNING id INTO v_employee2_id;
 
-    INSERT INTO employee_position_profiles(
-        restaurant_id, employee_id, position_code, status,
-        approved_by, approved_at
-    ) VALUES (
-        v_restaurant_id, v_employee2_id, 'waiter', 'active',
-        v_manager_membership_id, clock_timestamp()
-    ) RETURNING id INTO v_profile2_id;
+    INSERT INTO employee_position_profiles(restaurant_id, employee_id, position_code)
+    VALUES (v_restaurant_id, v_employee2_id, 'waiter') RETURNING id INTO v_profile2_id;
+    UPDATE employee_position_profiles SET status = 'active', approved_by = v_manager_membership_id,
+        approved_at = clock_timestamp() WHERE id = v_profile2_id;
 
     INSERT INTO restaurant_work_areas(
         restaurant_id, code, display_name, created_by, updated_by
