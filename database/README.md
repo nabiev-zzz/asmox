@@ -35,6 +35,7 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 29. `029_owner_role_invitations.sql`
 30. `030_guard_daily_report_archive.sql`
 31. `031_guard_display_employee_scan.sql`
+32. `032_employee_employment_lifecycle.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
@@ -42,6 +43,7 @@ The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
 - Restaurant-scoped users, memberships, employees, schedules and attendance.
 - Employee job-role profiles, pending until owner/manager approval.
+- Employee employment lifecycle: active, paused, terminated and rehired; reasoned changes are append-only in employment history, and termination revokes restaurant membership sessions/credentials while preserving attendance history.
 - Confirmed initial job roles: runner and waiter. Additional job titles must be confirmed.
 - Restaurant-configurable work areas/stations: Mangal, Bar, Salat, Razdacha, halls and other stations.
 - One daily roster per restaurant-local work date, controlled by an active owner/manager.
