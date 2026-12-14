@@ -76,7 +76,8 @@ CREATE TABLE employee_credentials (
     revoked_at          timestamptz,
     FOREIGN KEY (restaurant_id, employee_id)
         REFERENCES employees(restaurant_id, id) ON DELETE RESTRICT,
-    UNIQUE (restaurant_id, id)
+    UNIQUE (restaurant_id, id),
+    UNIQUE (restaurant_id, id, employee_id)
 );
 CREATE UNIQUE INDEX employee_credentials_active_hash_uq
     ON employee_credentials(credential_type, secret_hash)
@@ -202,10 +203,12 @@ CREATE TABLE attendance_events (
         REFERENCES attendance_sessions(restaurant_id, id) ON DELETE RESTRICT,
     FOREIGN KEY (restaurant_id, employee_id)
         REFERENCES employees(restaurant_id, id) ON DELETE RESTRICT,
+    FOREIGN KEY (restaurant_id, session_id, employee_id)
+        REFERENCES attendance_sessions(restaurant_id, id, employee_id) ON DELETE RESTRICT,
     FOREIGN KEY (restaurant_id, recorded_by)
         REFERENCES restaurant_memberships(restaurant_id, id) ON DELETE RESTRICT,
-    FOREIGN KEY (restaurant_id, credential_id)
-        REFERENCES employee_credentials(restaurant_id, id) ON DELETE RESTRICT,
+    FOREIGN KEY (restaurant_id, credential_id, employee_id)
+        REFERENCES employee_credentials(restaurant_id, id, employee_id) ON DELETE RESTRICT,
     UNIQUE (session_id, event_type)
 );
 CREATE INDEX attendance_events_employee_time_idx
@@ -345,5 +348,22 @@ CREATE INDEX audit_logs_restaurant_time_idx
     ON audit_logs(restaurant_id, occurred_at DESC);
 CREATE INDEX audit_logs_entity_idx
     ON audit_logs(restaurant_id, entity_type, entity_id);
+
+-- Defense in depth: event and audit history is append-only.
+CREATE FUNCTION reject_history_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $
+BEGIN
+    RAISE EXCEPTION 'Table %.% is append-only; create a correcting record instead',
+        TG_TABLE_SCHEMA, TG_TABLE_NAME;
+END;
+$;
+
+CREATE TRIGGER attendance_events_no_mutation
+BEFORE UPDATE OR DELETE ON attendance_events
+FOR EACH ROW EXECUTE FUNCTION reject_history_mutation();
+
+CREATE TRIGGER audit_logs_no_mutation
+BEFORE UPDATE OR DELETE ON audit_logs
+FOR EACH ROW EXECUTE FUNCTION reject_history_mutation();
 
 COMMIT;
