@@ -208,7 +208,7 @@ void login(const drogon::HttpRequestPtr &request,
     drogon::app().getDbClient()->execSqlAsync(
         "SELECT id::text, display_name, password_hash, is_active "
         "FROM users "
-        "WHERE lower(email) = lower($1) OR phone = $1 "
+        "WHERE lower(email) = lower($1) OR (phone IS NOT NULL AND $1 NOT LIKE '%@%' AND regexp_replace(phone, '[^0-9]', '', 'g') = regexp_replace($1, '[^0-9]', '', 'g')) "
         "LIMIT 2",
         [request, response_callback, password](
             const drogon::orm::Result &users) {
