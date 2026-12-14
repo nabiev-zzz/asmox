@@ -566,11 +566,10 @@ void accept_employee_invitation(const drogon::HttpRequestPtr &request,
         " FROM linked_employee e JOIN accepted_invitation i "
         " ON i.restaurant_id = e.restaurant_id AND i.employee_id = e.employee_id "
         " RETURNING id, user_id, restaurant_id, membership_id, expires_at"
-        ") SELECT u.id::text AS user_id, u.display_name, e.employee_id::text, "
+        ") SELECT e.user_id::text AS user_id, e.full_name AS display_name, e.employee_id::text, "
         "e.restaurant_id::text, e.membership_id::text, r.name AS restaurant_name, "
         "cs.id::text AS session_id, cs.expires_at::text "
         "FROM created_session cs JOIN linked_employee e ON e.user_id = cs.user_id "
-        "JOIN users u ON u.id = cs.user_id "
         "JOIN restaurants r ON r.id = cs.restaurant_id",
         [response_callback, raw_session_token](
             const drogon::orm::Result &rows) {
