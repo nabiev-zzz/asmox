@@ -34,6 +34,7 @@ Apply migrations in numeric order to a new PostgreSQL 15+ database:
 28. `028_restaurant_directory.sql`
 29. `029_owner_role_invitations.sql`
 30. `030_guard_daily_report_archive.sql`
+31. `031_guard_display_employee_scan.sql`
 
 The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 
@@ -51,7 +52,8 @@ The PostgreSQL 16 CI workflow applies all migrations and runs their smoke tests.
 - Draft, published and closed roster states.
 - Append-only history for each assignment create/update/delete, including manager identity and old/new values.
 - Append-only history for daily `active`/`off` status changes; status rows cannot be deleted.
-- QR/PIN credentials, single-use scan challenges and atomic attendance workflows.
+- Short-lived Guard-displayed QR sessions, employee-side authenticated scanning, duplicate-scan prevention and atomic attendance workflows.
+- Immutable Guard daily-report archive stored in the cloud database; reports are not automatically sent to the Manager.
 - Effective-dated pay rates, payroll snapshots and audit records.
 
 ## Important implementation requirements
